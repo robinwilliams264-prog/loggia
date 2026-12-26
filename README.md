@@ -53,6 +53,10 @@ Die App bewegt selbst kein Geld und prüft nicht, ob eine Zahlung ankam. PayPal 
 
 `node artifact/build.mjs` baut aus demselben Code eine Version, die als Claude-Artefakt ohne eigenen Server läuft (`artifact/dist`). Statt des Servers rechnet das Gerät desjenigen, der den Tisch aufmacht; Konten und Kasse liegen in der Datenbank des Artefakts.
 
+## GitHub Pages
+
+`docs/` ist die Seite für GitHub Pages (Settings, Pages, Branch `main`, Ordner `/docs`). Sie entsteht mit demselben Befehl. Dort läuft kein Server: Man kann allein und gegen den Computer spielen, aber nicht mit Freunden. Für Mehrspieler braucht es einen Server wie oben beschrieben oder die Artefakt-Version.
+
 ## Hilfe
 
 - PIN vergessen (Server vorher stoppen): `node server/index.js neue-pin Max 4711`

@@ -12,3 +12,9 @@ html = html.replace(/<link rel="(manifest|icon|apple-touch-icon)".*\n/g, '').rep
   .replace('</title>', '</title>\n<meta name="claude:search" content="Loggia ist eine App mit zehn Minispielen für Freunde: Minigolf, Tischfußball mit Kronkorken, Becherwurf, Bowling, Kugelrampe, Roboter-Arena Blechschaden, Vier in Reihe, Wendekorken Ludo (einzeln oder 2 gegen 2) und Wiehberg, ein Brettspiel mit Vierteln aus Hannover, Häusern und Miete wie Monopoly oder Bankroll. Man eröffnet Tische, spielt live gegeneinander, chattet und verrechnet kleine Einsätze in einer gemeinsamen Kasse. Abendstimmung mit Rundbögen und Lichterkette, 16 gezeichnete Charaktere, Level und Rangliste. Auch: Spielesammlung, Partyspiele, Multiplayer.">');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 console.log('artifact/dist fertig');
+// docs/ für GitHub Pages: dieselbe Fassung ohne Server, also nur Spiele gegen den Computer
+const docs = path.join(root, 'docs');
+fs.rmSync(docs, { recursive: true, force: true }); fs.cpSync(dist, docs, { recursive: true });
+fs.copyFileSync(path.join(root, 'public/icon-192.png'), path.join(docs, 'icon-192.png')); fs.writeFileSync(path.join(docs, '.nojekyll'), '');
+fs.writeFileSync(path.join(docs, 'index.html'), html.replace(/<meta name="claude:search".*\n/, '').replace('</title>', '</title>\n<link rel="icon" href="icon-192.png">\n<link rel="apple-touch-icon" href="icon-192.png">'));
+console.log('docs fertig');
