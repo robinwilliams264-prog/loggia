@@ -30,7 +30,7 @@ Der Ordner muss auf einem Server laufen, der dauerhaft an ist (kleiner Mietserve
 
 Danach am Handy im Browser „Zum Startbildschirm“ wählen, dann startet Loggia wie eine App.
 
-Für den Hoster Render liegt eine fertige Vorlage bei (`render.yaml`): dort „New“, dann „Blueprint“ und dieses Repo wählen, Einladungscode eintragen. Der kostenlose Tarif reicht zum Ausprobieren, hat aber keinen festen Speicher. Für eine dauerhafte Kasse einen Tarif mit Disk nehmen und sie unter `/data` einhängen.
+Am einfachsten geht es mit Render: [Loggia bei Render starten](https://render.com/deploy?repo=https://github.com/robinwilliams264-prog/loggia), dort anmelden, einen Einladungscode ausdenken, bestätigen. Danach in der App ein Konto anlegen und auf „Freunde einladen“ tippen. Der kostenlose Tarif schläft nach 15 Minuten ohne Besuch ein, braucht dann etwa eine Minute zum Aufwachen und vergisst dabei Konten und Kasse. Für eine dauerhafte Kasse einen bezahlten Tarif mit Disk nehmen, sie unter `/data` einhängen und `DATA_DIR=/data` setzen.
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |

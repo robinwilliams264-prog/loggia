@@ -1,10 +1,13 @@
-# Vorlage für den Hoster Render (render.com): baut das Dockerfile und fragt nach dem Einladungscode.
+# Vorlage für den Hoster Render: https://render.com/deploy?repo=https://github.com/robinwilliams264-prog/loggia
 services:
   - type: web
     name: loggia
-    runtime: docker
+    runtime: node
+    region: frankfurt
     plan: free # ohne festen Speicher: Konten und Kasse gehen bei Neustarts verloren
-    numInstances: 1
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
     envVars:
-      - key: INVITE_CODE
+      - key: INVITE_CODE # frei wählen, steckt später im Einladungslink
         sync: false
