@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { planOf } from '../shared/kasse.js';
+import { Debts } from '../shared/kasse.js';
 export { potDeltas } from '../shared/kasse.js';
 
 export const COLORS = ['tomate', 'gelb', 'blau', 'gruen', 'lila', 'pink', 'tuerkis', 'braun'];
@@ -14,10 +14,10 @@ export class Store {
     this.file = file;
     this.d = { code: null, users: {}, ledger: [], pending: [], asks: {}, chat: [] };
     if (fs.existsSync(file)) this.d = { ...this.d, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
-    this.bal = {};
+    this.bal = {}; this.debts = new Debts();
     for (const e of this.d.ledger) this.#apply(e);
   }
-  #apply(e) { for (const [u, c] of Object.entries(e.deltas)) this.bal[u] = (this.bal[u] || 0) + c; }
+  #apply(e) { for (const [u, c] of Object.entries(e.deltas)) this.bal[u] = (this.bal[u] || 0) + c; this.debts.add(e); }
   save() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.d), { mode: 0o600 });
@@ -49,16 +49,24 @@ export class Store {
     this.#apply(e);
     return e;
   }
-  plan() { return planOf(this.bal, this.d.pending); }
-  // Gewinner will sein Guthaben: alle, die laut Plan an ihn zahlen, werden aufgefordert.
-  askPayout(uid) {
-    const from = this.plan().filter((p) => p.to === uid).map((p) => p.from);
-    if (from.length) { this.d.asks[uid] = Date.now(); this.save(); }
-    return from;
+  plan() { return this.debts.list(this.d.pending); }
+  // Abend abrechnen: alle mit offenen Schulden werden aufgefordert.
+  settle() {
+    const p = this.plan();
+    if (p.length) { for (const q of p) this.d.asks[q.to] = Date.now(); this.save(); }
+    return [...new Set(p.map((q) => q.from))];
   }
-  markPaid(from, to, cents) {
+  // Der Empfänger hat das Geld schon (bar oder PayPal) und hakt es selbst ab.
+  received(to, from, cents) {
+    if (!this.plan().some((p) => p.from === from && p.to === to && p.cents === cents)) return false;
+    this.book({ type: 'payment', deltas: { [from]: cents, [to]: -cents } });
+    if (!this.plan().some((q) => q.to === to)) delete this.d.asks[to];
+    this.save();
+    return true;
+  }
+  markPaid(from, to, cents, cash) {
     if (!this.plan().some((p) => p.from === from && p.to === to && p.cents === cents)) return null;
-    const p = { id: id(6), ts: Date.now(), from, to, cents };
+    const p = { id: id(6), ts: Date.now(), from, to, cents, cash: !!cash };
     this.d.pending.push(p);
     if (!this.plan().some((q) => q.to === to)) delete this.d.asks[to];
     this.save();

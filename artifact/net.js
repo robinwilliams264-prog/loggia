@@ -1,7 +1,7 @@
 // Artefakt-Version: gleiche Nachrichten wie der Server, aber über Live-Raum und Datenbank des Artefakts.
 // Wer einen Tisch aufmacht, dessen Gerät rechnet die Partie. Ergebnisse landen in der Datenbank.
 import { GAMES } from './engine/games.js';
-import { potDeltas, planOf, euroText, cleanPaypal } from './shared/kasse.js';
+import { potDeltas, Debts, tonight, euroText, cleanPaypal } from './shared/kasse.js';
 export const ARTIFACT = true;
 const MAX_STAKE = 2000, MAX_DEBT = 5000, GRACE = 60000, HOST_GRACE = 25000, STALE = 14000;
 const COLORS = ['tomate', 'gelb', 'blau', 'gruen', 'lila', 'pink', 'tuerkis', 'braun'];
@@ -30,7 +30,10 @@ export function openSocket() {
     for (const p of pays(true)) { b[p.from] = (b[p.from] || 0) + p.cents; b[p.to] = (b[p.to] || 0) - p.cents; }
     return b;
   }
-  const plan = () => planOf(balances(), pays(false));
+  // Alle Buchungen in fester Reihenfolge, damit jedes Gerät auf dieselben Schulden kommt
+  const entries = () => [...matches().filter(([, m]) => m.stake > 0).map(([id, m]) => ({ id, type: 'match', ts: m.ts, game: m.game, mode: m.mode, stake: m.stake, winners: m.winners, deltas: m.deltas })),
+    ...pays(true).map((p) => ({ id: p.id, type: 'payment', ts: p.ts, deltas: { [p.from]: p.cents, [p.to]: -p.cents } }))].sort((x, y) => x.ts - y.ts || (x.id < y.id ? -1 : 1));
+  const plan = () => new Debts(entries()).list(pays(false));
   const player = (u) => { const p = D.players[u] || {}; return { name: str(p.name, 16) || 'Jemand', color: COLORS.includes(p.color) ? p.color : 'braun', paypal: /^[A-Za-z0-9]{1,20}$/.test(p.paypal) ? p.paypal : '' }; };
   const locks = {};
   const write = (key, f) => (locks[key] = (locks[key] || Promise.resolve()).then(f, f)); // nie zwei Schreibvorgänge zugleich pro Dokument
@@ -60,11 +63,9 @@ export function openSocket() {
     const rooms = [];
     for (const p of peers()) { const t = p.presence.table; if (!p.sameTab && t && GAMES[t.game]?.modes[t.mode] && Array.isArray(t.seats) && Number.isInteger(t.stake)) rooms.push({ ...t, seats: t.seats.slice(0, 4) }); }
     if (T && !T.solo) rooms.push(pub());
-    const pl = plan();
-    const led = [...matches().filter(([, m]) => m.stake > 0).map(([id, m]) => ({ id, type: 'match', ts: m.ts, game: m.game, mode: m.mode, stake: m.stake, winners: m.winners, deltas: m.deltas })),
-      ...pays(true).map((p) => ({ id: p.id, type: 'payment', ts: p.ts, deltas: { [p.from]: p.cents, [p.to]: -p.cents } }))].sort((x, y) => y.ts - x.ts).slice(0, 40);
+    const all = entries(), pl = new Debts(all).list(pays(false)), day = tonight(all), led = all.slice(-40).reverse();
     return { t: 'lobby', plan: pl, pending: pays(false), asks: Object.keys(D.asks).filter((u) => D.asks[u].on && pl.some((p) => p.to === u)), ledger: led, rooms,
-      users: Object.keys(D.players).map((id) => ({ id, ...player(id), online: on.has(id), balance: b[id] || 0, played: st[id]?.[0] || 0, won: st[id]?.[1] || 0, g: st[id]?.[2] || {} })) };
+      users: Object.keys(D.players).map((id) => ({ id, ...player(id), online: on.has(id), balance: b[id] || 0, today: day[id] || 0, played: st[id]?.[0] || 0, won: st[id]?.[1] || 0, g: st[id]?.[2] || {} })) };
   }
   let lt = null;
   const pushLobby = () => { if (ready) lt ??= setTimeout(() => { lt = null; out(lobby()); }, 60); };
@@ -314,20 +315,25 @@ export function openSocket() {
     open: openTable,
     join: (m) => joinTable(m.id),
     ping(m) { if (C?.room) toHost({ t: 'ping', c: m.c }); else out({ t: 'pong', c: m.c, s: Date.now() }); },
-    async payout() {
-      const from = plan().filter((p) => p.to === uid); if (!from.length) throw 'Gerade gibt es nichts auszuzahlen';
-      await save('asks/' + uid, { on: true, ts: Date.now() }); out({ t: 'ok', msg: 'Auszahlung angefordert' });
+    async settle() {
+      const p = plan(), ts = Date.now(); if (!p.length) throw 'Alle sind quitt';
+      for (const u of new Set(p.map((q) => q.to))) await save('asks/' + u, { on: true, ts, by: uid });
+      out({ t: 'ok', msg: 'Alle mit offenen Beträgen sehen jetzt eine Erinnerung' });
+    },
+    async got(m) {
+      if (!plan().some((p) => p.from === m.from && p.to === uid && p.cents === m.cents)) throw 'Der Stand hat sich geändert, schau noch mal';
+      await save('payments/' + rnd(), { from: m.from, to: uid, cents: m.cents, ts: Date.now(), ok: true });
     },
     async paid(m) {
       if (!plan().some((p) => p.from === uid && p.to === m.to && p.cents === m.cents)) throw 'Der Stand hat sich geändert, schau noch mal';
-      const id = rnd(), p = { from: uid, to: m.to, cents: m.cents, ts: Date.now(), ok: false };
+      const id = rnd(), p = { from: uid, to: m.to, cents: m.cents, ts: Date.now(), ok: false, cash: m.cash === true };
       D.payments[id] = p; pushLobby();
       try { await save('payments/' + id, p); } catch (e) { delete D.payments[id]; pushLobby(); throw e; }
       if (D.asks[m.to]?.on && !plan().some((q) => q.to === m.to)) await save('asks/' + m.to, { on: false, ts: Date.now() });
     },
     async confirm(m) {
       const p = pays(false).find((x) => x.id === m.id); if (!p || (p.to !== uid && !(p.from === uid && !m.ok))) throw 'Diese Zahlung gibt es nicht mehr';
-      if (m.ok) await save('payments/' + m.id, { from: p.from, to: p.to, cents: p.cents, ts: p.ts, ok: true }); else await write('payments/' + m.id, () => db.doc('payments/' + m.id).delete());
+      if (m.ok) await save('payments/' + m.id, { from: p.from, to: p.to, cents: p.cents, ts: Date.now(), ok: true }); else await write('payments/' + m.id, () => db.doc('payments/' + m.id).delete());
     },
   };
   function atTable(m) {
@@ -349,13 +355,14 @@ export function openSocket() {
     if (!ready || !seenChat) return;
     const old = seenChat; for (const c of chatList()) if (!old.has(c.id)) out({ t: 'chat', c });
   }
+  let asked = 0;
   function listen(name) {
     return new Promise((res) => {
       const done = setTimeout(res, 10000);
       db.collection(name).onSnapshot((snap) => {
         const next = {}; for (const d of snap.docs) next[d.id] = d.data();
-        if (ready && name === 'asks') for (const u of Object.keys(next)) if (u !== uid && next[u].on && !D.asks[u]?.on && plan().some((p) => p.from === uid && p.to === u)) out({ t: 'ok', msg: `${player(u).name} möchte den Gewinn ausgezahlt haben` });
-        if (ready && name === 'payments') for (const [k, p] of Object.entries(next)) if (okPay(p) && p.to === uid && !p.ok && !D.payments[k]) out({ t: 'ok', msg: `${player(p.from).name} hat dir ${euroText(p.cents)} geschickt` });
+        if (ready && name === 'asks') for (const u of Object.keys(next)) { const q = next[u]; if (q.on && q.by !== uid && q.ts !== D.asks[u]?.ts && q.ts !== asked && plan().some((p) => p.from === uid && p.to === u)) { asked = q.ts; out({ t: 'ok', msg: `${player(q.by).name} rechnet ab. Schau in die Kasse.` }); } }
+        if (ready && name === 'payments') for (const [k, p] of Object.entries(next)) if (okPay(p) && p.to === uid && !p.ok && !D.payments[k]) out({ t: 'ok', msg: `${player(p.from).name} hat dir ${euroText(p.cents)} ${p.cash ? 'bar gegeben' : 'geschickt'}. Stimmt das? Schau in die Kasse.` });
         if (name === 'players' && D.players[uid] && !next[uid] && snap.metadata.fromCache) next[uid] = D.players[uid];
         D[name] = next;
         if (name === 'chat') news(); if (name === 'matches') overruled();

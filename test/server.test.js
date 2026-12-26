@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { Debts, tonight } from '../shared/kasse.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -101,10 +102,9 @@ test('Vier um 2 €: Pott wird gebucht, bezahlt und bestätigt', async () => {
     assert.equal(d.line.length, 4);
     assert.deepEqual((await end).deltas, { [a.id]: 200, [b.id]: -200 });
     const l = await lob;
-    assert.deepEqual(l.plan, [{ from: b.id, to: a.id, cents: 200 }]);
+    assert.deepEqual(l.plan.map((p) => [p.from, p.to, p.cents, p.games]), [[b.id, a.id, 200, ['vier']]]);
     assert.match((await b.ask({ t: 'ready', on: true }, 'err')).msg, /Minus/); // Schuldengrenze
-    const nudge = b.wait('ok'); a.send({ t: 'payout' }); assert.match((await nudge).msg, /Ada möchte/);
-    assert.match((await b.ask({ t: 'payout' }, 'err')).msg, /nichts/);
+    const nudge = b.wait('ok'); a.send({ t: 'settle' }); assert.match((await nudge).msg, /Ada rechnet ab/);
     const pend = (await a.ask({ t: 'ping' }, 'pong'), b.send({ t: 'paid', to: a.id, cents: 200 }), await a.wait((m) => m.t === 'lobby' && m.pending.length)).pending[0];
     const done = await a.ask({ t: 'confirm', id: pend.id, ok: true }, (m) => m.t === 'lobby' && !m.pending.length);
     assert.ok(done.users.every((u) => u.balance === 0));
@@ -157,4 +157,26 @@ test('Minigolf zu dritt mit Aussteiger, Blechschaden löst gemeinsam auf', async
     a.send({ t: 'in', d: { k: 'act', a: 0, x: 0, y: -100 } }); b.send({ t: 'in', d: { k: 'act', a: 2, x: 0, y: 0 } });
     const [x, y] = await Promise.all(f); assert.deepEqual(x, y); assert.equal(x.d.acts[1].a, 2);
   } finally { app.close(); }
+});
+
+test('Schulden: Namen bleiben, Alter, Verrechnen, Kreis, Teilzahlung, viele Zufallsabende', () => {
+  const M = (ts, deltas, game = 'golf') => ({ type: 'match', ts, deltas, game }), P = (ts, f, t, c) => ({ type: 'payment', ts, deltas: { [f]: c, [t]: -c } });
+  const d = new Debts([M(1, { a: 200, b: -200 }), M(2, { c: 300, a: -300 }, 'ludo')]);
+  assert.deepEqual(d.list().map((p) => [p.from, p.to, p.cents, p.since, p.games]), [['b', 'a', 200, 1, ['golf']], ['a', 'c', 300, 2, ['ludo']]]); // b schuldet weiter a, nicht c
+  d.add(M(3, { a: 200, b: -200 }, 'vier')); assert.deepEqual(d.list([{ from: 'b', to: 'a', cents: 250 }])[1], { from: 'b', to: 'a', cents: 150, since: 3, games: ['vier'] }); // älteste zuerst getilgt
+  d.add(P(4, 'b', 'a', 400)); assert.equal(d.list().length, 1);
+  assert.deepEqual(new Debts([M(1, { a: 100, b: -100 }), M(2, { b: 100, c: -100 }), M(3, { c: 100, a: -100 })]).list(), []);
+  const u = ['a', 'b', 'c', 'd', 'e'];
+  for (let k = 0; k < 400; k++) {
+    const x = new Debts(), bal = {};
+    for (let t = 1; t < 40; t++) {
+      const l = x.list(); let e;
+      if (l.length && Math.random() < 0.3) { const p = l[Math.floor(Math.random() * l.length)]; e = P(t, p.from, p.to, p.cents); }
+      else { const s = u.filter(() => Math.random() < 0.6).slice(0, 4); if (s.length < 2) continue; e = M(t, potDeltas(s, s.slice(0, 1 + Math.floor(Math.random() * s.length)), 50 * (1 + Math.floor(Math.random() * 9)))); }
+      x.add(e); for (const [q, c] of Object.entries(e.deltas)) bal[q] = (bal[q] || 0) + c;
+      const net = {}; for (const p of x.list()) { assert.ok(p.cents > 0 && p.from !== p.to); net[p.from] = (net[p.from] || 0) - p.cents; net[p.to] = (net[p.to] || 0) + p.cents; }
+      for (const q of u) assert.equal(net[q] || 0, bal[q] || 0);
+    }
+  }
+  assert.deepEqual(tonight([M(0, { a: -500, b: 500 }), M(9e7, { a: -100, b: 100 }), P(9e7, 'a', 'b', 100)], 9e7 + 5), { a: -100, b: 100 });
 });

@@ -134,9 +134,10 @@ function rank() {
 }
 function hof() {
   const rooms = S.lobby.rooms, on = S.lobby.users.filter((u) => u.online && u.id !== S.me);
-  const me = user(S.me), lv = level(me);
+  const me = user(S.me), lv = level(me), owes = S.lobby.plan.filter((p) => p.to === S.me);
   return h('div', {},
     h('div', { class: 'hero' }, h('div', { class: 'scene', svg: HERO }), h('div', { class: 'me' }, h('div', { class: 'ring', style: `--v:${lv.r / lv.need}` }, face(me, 56)), h('div', { class: 'grow' }, h('b', {}, me.name), h('span', {}, `Level ${lv.l}`), h('div', { class: 'bar' }, h('i', { style: `width:${(lv.r / lv.need) * 100}%` })), h('span', {}, `Noch ${lv.need - lv.r} Punkte bis Level ${lv.l + 1}`)))),
+    owes.length > 0 && h('button', { class: 'owes', onclick: () => go('kasse') }, h('div', { class: 'faces' }, owes.slice(0, 3).map((p) => face(user(p.from), 34))), h('div', { class: 'grow' }, h('b', {}, 'Schulden dir noch Geld'), h('small', {}, owes.map((p) => `${user(p.from).name} ${euroShort(p.cents)}`).join(', ')))),
     rooms.length > 0 && h('section', {}, h('h2', {}, 'Offene Tische'), h('ul', { class: 'list' }, rooms.map((r) => {
       const m = META[r.game], full = r.seats.length >= r.max, can = r.state === 'wait' && !full;
       return h('li', { class: 'table', style: `--c:${m.bg}` }, h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34))),
@@ -194,7 +195,7 @@ function roomView() {
         Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
       empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
-      h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { fx('tap'); send({ t: 'ready', on: !me?.ready }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
+      h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { const lim = +mem.limit || 0, day = user(S.me).today || 0; if (!me?.ready && lim && r.stake && day - r.stake < -lim) { toast(`Dein Limit für heute Abend sind ${euro(lim)}. Im Profil kannst du es ändern.`); return; } fx('tap'); send({ t: 'ready', on: !me?.ready }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
       team && host && !empty && h('button', { class: 'sec', onclick: () => { fx('tap'); send({ t: 'swap' }); } }, 'Teams tauschen'),
       r.min > 2 && empty > 0 && h('p', { class: 'mut mid' }, `Für dieses Spiel braucht ihr ${r.min} Leute.`),
       r.max > 2 && host && h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, 'Losspielen'),
@@ -257,27 +258,45 @@ function showResult(m) {
       pay,
       h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
       h('button', { class: 'sec', onclick: () => { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); } }, 'Zurück zur Loggia')));
-  S.result = { update() { if (m.stake && cents > 0 && S.lobby.plan.some((x) => x.to === S.me)) pay.replaceChildren(payoutBtn()); else if (m.stake && cents < 0) { const p = S.lobby.plan.filter((x) => x.from === S.me); pay.replaceChildren(...p.map(payRow)); } } };
+  S.result = { update() {
+    if (!m.stake || !cents) return;
+    const l = S.lobby.plan.filter((p) => (cents > 0 ? p.to : p.from) === S.me && m.uids.includes(cents > 0 ? p.from : p.to));
+    pay.replaceChildren(...l.map((p) => h('p', { class: 'due' }, cents > 0 ? `${user(p.from).name} schuldet dir jetzt ${euro(p.cents)}` : `Du schuldest ${user(p.to).name} jetzt ${euro(p.cents)}`)), l.length ? h('small', {}, 'Bezahlen könnt ihr später in der Kasse.') : '');
+  } };
   S.result.update(); app.querySelector('.game')?.append(el);
 }
 
 // ---------- Kasse ----------
-const payoutBtn = () => { const asked = S.lobby.asks.includes(S.me), sum = S.lobby.plan.filter((p) => p.to === S.me).reduce((a, p) => a + p.cents, 0);
-  return h('button', { class: 'pri', disabled: asked, onclick: () => send({ t: 'payout' }) }, asked ? 'Auszahlung angefordert' : `${euro(sum)} auszahlen lassen`); };
-function payRow(p) {
-  const to = user(p.to), amt = (p.cents / 100).toFixed(2);
-  return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Möchte ausgezahlt werden'), !to.paypal && h('small', {}, 'Hat keinen PayPal.Me-Namen hinterlegt')),
-    to.paypal && h('a', { class: 'pri sm', href: `https://www.paypal.com/paypalme/${to.paypal}/${amt}EUR`, target: '_blank', rel: 'noopener noreferrer' }, 'PayPal öffnen'),
-    h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Bezahlt'));
+const days = (ts) => { const d = (t) => new Date(t).setHours(0, 0, 0, 0); return Math.max(0, Math.round((d(Date.now()) - d(ts)) / 864e5)); };
+const since = (ts) => { const n = days(ts); return n === 0 ? 'seit heute' : n === 1 ? 'seit gestern' : `seit ${n} Tagen, ${new Date(ts).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`; };
+const why = (p) => h('small', { class: days(p.since) >= 7 ? 'no' : '' }, since(p.since) + (p.games.length ? ` (${p.games.map((g) => META[g]?.name).filter(Boolean).join(', ')})` : ''));
+// Zwei Tipps, damit nichts aus Versehen abgehakt wird
+const sure = (label, f) => { let on = false; const b = h('button', { class: 'sec sm', onclick: () => { if (on) { f(); return; } on = true; b.textContent = 'Sicher?'; b.className = 'pri sm'; setTimeout(() => { on = false; b.textContent = label; b.className = 'sec sm'; }, 3500); } }, label); return b; };
+const ppLink = (u, cents) => `https://www.paypal.com/paypalme/${u.paypal}/${(cents / 100).toFixed(2)}EUR`;
+async function remind(p) {
+  const me = user(S.me), text = `Hi ${user(p.from).name}, von der Loggia sind noch ${euro(p.cents)} offen.${me.paypal ? ' ' + ppLink(me, p.cents) : ''}`;
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Nachricht kopiert, du kannst sie jetzt einfügen'); } catch { prompt('Nachricht zum Kopieren:', text); }
 }
+function payRow(p) {
+  const to = user(p.to);
+  return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), why(p), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Bitte jetzt bezahlen'), !to.paypal && h('small', {}, 'Hat keinen PayPal.Me-Namen hinterlegt')),
+    to.paypal && h('a', { class: 'pri sm', href: ppLink(to, p.cents), target: '_blank', rel: 'noopener noreferrer' }, 'PayPal öffnen'),
+    to.paypal && h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Überwiesen'),
+    h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents, cash: true }) }, 'Bar bezahlt'));
+}
+const getRow = (p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${user(p.from).name}: ${euro(p.cents)}`), why(p)),
+  h('button', { class: 'sec sm', onclick: () => remind(p) }, 'Erinnern'), sure('Geld ist da', () => send({ t: 'got', from: p.from, cents: p.cents })));
 function kasse() {
-  const me = user(S.me), L = S.lobby, mine = L.plan.filter((p) => p.from === S.me), get = L.plan.filter((p) => p.to === S.me), inn = L.pending.filter((p) => p.to === S.me), out = L.pending.filter((p) => p.from === S.me);
+  const me = user(S.me), L = S.lobby, mine = L.plan.filter((p) => p.from === S.me), get = L.plan.filter((p) => p.to === S.me), rest = L.plan.filter((p) => p.from !== S.me && p.to !== S.me), inn = L.pending.filter((p) => p.to === S.me), out = L.pending.filter((p) => p.from === S.me), sum = (a) => a.reduce((x, p) => x + p.cents, 0);
   return h('div', {},
-    h('div', { class: 'stand ' + (me.balance < 0 ? 'neg' : '') }, h('small', {}, 'Dein Stand'), h('strong', {}, balText(me.balance)), h('p', {}, me.balance > 0 ? 'So viel bekommst du noch.' : me.balance < 0 ? 'So viel schuldest du noch.' : 'Keine offenen Beträge.')),
-    inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`)), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
-    mine.length > 0 && h('section', {}, h('h2', {}, 'Du zahlst'), mine.map(payRow)),
-    get.length > 0 && h('section', {}, h('h2', {}, 'Du bekommst'), get.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('b', { class: 'grow' }, `${euro(p.cents)} von ${user(p.from).name}`))), payoutBtn(), !me.paypal && h('p', { class: 'warn' }, 'Trag im Profil deinen PayPal.Me-Namen ein, dann geht es mit einem Tipp.')),
+    h('div', { class: 'stand ' + (me.balance < 0 ? 'neg' : '') }, h('small', {}, 'Dein Stand'), h('strong', {}, balText(me.balance)), h('p', {}, get.length && mine.length ? `Du bekommst ${euro(sum(get))} und zahlst ${euro(sum(mine))}.` : me.balance > 0 ? 'So viel bekommst du noch.' : me.balance < 0 ? 'So viel schuldest du noch.' : 'Keine offenen Beträge.')),
+    inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`), h('small', {}, p.cash ? 'bar' : 'per PayPal')), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
+    get.length > 0 && h('section', { class: 'owe' }, h('h2', {}, 'Schulden dir noch Geld'), get.map(getRow), !me.paypal && h('p', { class: 'warn' }, 'Trag im Profil deinen PayPal.Me-Namen ein, dann geht es mit einem Tipp.')),
+    mine.length > 0 && h('section', {}, h('h2', {}, 'Du schuldest noch'), mine.map(payRow)),
     out.length > 0 && h('section', {}, h('h2', {}, 'Wartet auf Bestätigung'), out.map((p) => h('div', { class: 'pay' }, face(user(p.to), 40), h('b', { class: 'grow' }, `${euro(p.cents)} an ${user(p.to).name}`), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Zurückziehen')))),
+    rest.length > 0 && h('section', {}, h('h2', {}, 'Offen bei den anderen'), h('ul', { class: 'list' }, rest.map((p) => h('li', {}, face(user(p.from), 34), h('div', { class: 'grow' }, h('b', {}, `${user(p.from).name} an ${user(p.to).name}`), why(p)), h('b', {}, euro(p.cents)))))),
+    L.plan.length > 0 && h('section', {}, h('button', { class: 'pri', onclick: () => send({ t: 'settle' }) }, 'Abend abrechnen'), h('p', { class: 'mut' }, 'Erinnert alle, die noch etwas offen haben.')),
     h('section', {}, h('h2', {}, 'Alle Stände'), h('ul', { class: 'list' }, [...L.users].sort((a, b) => b.balance - a.balance).map((u) => h('li', {}, face(u, 34), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `${u.won} von ${u.played} gewonnen`)), h('b', { class: u.balance > 0 ? 'yes' : u.balance < 0 ? 'no' : 'mut' }, balText(u.balance)))))),
     L.ledger.length > 0 && h('section', {}, h('h2', {}, 'Letzte Buchungen'), h('ul', { class: 'list slim' }, L.ledger.map((e) => {
       const d = new Date(e.ts).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
@@ -299,9 +318,11 @@ const scrollChat = () => { const l = document.getElementById('log'); if (l) l.sc
 function profil() {
   const me = user(S.me); let color = me.color;
   const pp = h('input', { value: me.paypal || '', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' });
+  const limit = h('input', { inputmode: 'decimal', placeholder: 'z. B. 10', value: +mem.limit ? String(mem.limit / 100).replace('.', ',') : '', onchange: () => { const v = Math.round(parseFloat(limit.value.replace(',', '.')) * 100); if (v > 0) { mem.limit = v; toast(`Limit: ${euro(v)} pro Abend`); } else { delete mem.limit; limit.value = ''; toast('Kein eigenes Limit'); } } });
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
   return h('div', {}, h('div', { class: 'who1' }, face(me, 84), h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
     h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, paypal: pp.value }); } }, colorPick(color, (c) => { color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Alle in der Runde sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
+    h('label', { class: 'field' }, h('span', {}, 'Mein Limit pro Abend'), limit, h('small', {}, 'So viel willst du an einem Abend höchstens verlieren. Leer heißt kein eigenes Limit. Gilt nur auf diesem Gerät.')),
     sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && h('p', { class: 'mut' }, `Einladungscode: ${S.code}`), !ARTIFACT && h('button', { class: 'link', onclick: () => { delete mem.token; send({ t: 'logout', token: S.token }); setTimeout(() => location.reload(), 150); } }, 'Abmelden'));
 }

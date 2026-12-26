@@ -113,3 +113,8 @@ dialog { border: 0; padding: 0; color: var(--ink); background: var(--bg); } dial
 .cmd { width: 100%; display: grid; gap: 8px; } .acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .acts button { min-height: 58px; border-radius: 14px; background: rgba(255,255,255,.14); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; padding: 6px 2px; } .acts [aria-pressed=true] { background: #fff; color: var(--ink); } .cmd .picks button { min-height: 50px; padding: 6px; } .cmd .big { min-height: 52px; }
 .cmd.zu { visibility: hidden; }
 .tm { display: block; font-weight: 600; opacity: .7; }
+.owes { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: var(--gelb); color: var(--ink); border-radius: 16px; padding: 12px 14px; margin-bottom: 22px; } .owes small { display: block; font-size: 14px; }
+.pay .grow small { display: block; }
+.due { font-weight: 700; margin: 0 0 4px; } .payslot small { opacity: .85; }
+.rbox .payslot small { display: block; color: inherit; opacity: .9; margin-bottom: 14px; }
+.pay a.pri.sm { flex: 1 1 100%; text-align: center; }

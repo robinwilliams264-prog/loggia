@@ -40,11 +40,11 @@ Für den Hoster Render liegt eine fertige Vorlage bei (`render.yaml`): dort „N
 ## So läuft das Geld
 
 1. Alle tippen auf „2 € setzen“. Der Pott ist damit im Spiel verbucht, noch fließt kein echtes Geld.
-2. Der Gewinner bekommt den Pott sofort gutgeschrieben und kann ihn „auszahlen lassen“.
-3. Die Verlierer bekommen die Aufforderung mit einem PayPal.Me-Link, Betrag schon eingetragen.
-4. Der Empfänger bestätigt den Eingang, dann ist der Betrag erledigt.
+2. Der Gewinner bekommt den Pott sofort gutgeschrieben. Die Kasse merkt sich mit Namen, wer wem wie viel schuldet, seit wann und aus welchen Spielen.
+3. Bezahlt wird, wann es passt, auch erst Tage später: per PayPal.Me-Link mit fertigem Betrag oder bar. „Abend abrechnen“ erinnert alle, die noch etwas offen haben. Einzelne erinnert man mit einer fertigen Nachricht.
+4. Der Empfänger bestätigt den Eingang oder tippt selbst auf „Geld ist da“, dann ist der Betrag erledigt.
 
-Spiele und Gegenspiele werden verrechnet, es bleiben also möglichst wenige Überweisungen. Bei Gleichstand wird der Pott geteilt. Wer aufgibt oder länger als 60 Sekunden weg ist, verliert den Einsatz. Fällt der Server mitten im Spiel aus, zahlt niemand.
+Schulden zwischen denselben zwei Leuten werden verrechnet, Schulden im Kreis heben sich auf. Im Profil kann jeder ein eigenes Limit pro Abend festlegen. Bei Gleichstand wird der Pott geteilt. Wer aufgibt oder länger als 60 Sekunden weg ist, verliert den Einsatz. Fällt der Server mitten im Spiel aus, zahlt niemand.
 
 Die App bewegt selbst kein Geld und prüft nicht, ob eine Zahlung ankam. PayPal verlangt für Spiele mit Einsatz und Gewinn eine Genehmigung; das gilt auch für private Runden.
 

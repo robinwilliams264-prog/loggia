@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, COLORS, id, potDeltas } from './store.js';
 import { GAMES } from './games.js';
-import { cleanPaypal, euroText as euro } from '../shared/kasse.js';
+import { cleanPaypal, tonight, euroText as euro } from '../shared/kasse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
@@ -54,13 +54,13 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
     seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
   });
-  const lobby = () => ({
+  const lobby = () => { const day = tonight(db.d.ledger.slice(-400)); return {
     t: 'lobby',
-    users: Object.values(users).map((u) => ({ id: u.id, name: u.name, color: u.color, paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, online: online.has(u.id), balance: db.balance(u.id) })),
+    users: Object.values(users).map((u) => ({ id: u.id, name: u.name, color: u.color, paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, online: online.has(u.id), balance: db.balance(u.id), today: day[u.id] || 0 })),
     rooms: [...rooms.values()].filter((r) => !r.solo).map(pub),
     plan: db.plan(), pending: db.d.pending, asks: Object.keys(db.d.asks),
     ledger: db.d.ledger.slice(-40).reverse(),
-  });
+  }; };
   let lobbyTimer = null;
   const pushLobby = () => { lobbyTimer ??= setTimeout(() => { lobbyTimer = null; toAll(lobby()); }, 40); };
   const pushRoom = (r) => { toRoom(r, { t: 'room', room: pub(r) }); pushLobby(); };
@@ -264,17 +264,18 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
       ws.lastEmote = now;
       toRoom(r, { t: 'emote', uid: ws.uid, e: m.e });
     },
-    paid(ws, m) { const p = db.markPaid(ws.uid, m.to, m.cents); if (!p) throw 'Der Stand hat sich geändert, schau noch mal'; toUser(p.to, { t: 'ok', msg: `${users[p.from].name} hat dir ${euro(p.cents)} geschickt` }); pushLobby(); },
-    payout(ws) {
+    paid(ws, m) { const p = db.markPaid(ws.uid, m.to, m.cents, m.cash === true); if (!p) throw 'Der Stand hat sich geändert, schau noch mal'; toUser(p.to, { t: 'ok', msg: `${users[p.from].name} hat dir ${euro(p.cents)} ${p.cash ? 'bar gegeben' : 'geschickt'}. Stimmt das? Schau in die Kasse.` }); pushLobby(); },
+    settle(ws) {
       const now = Date.now();
       if (now - (ws.lastAsk || 0) < 5000) return;
       ws.lastAsk = now;
-      const from = db.askPayout(ws.uid);
-      if (!from.length) throw 'Gerade gibt es nichts auszuzahlen';
-      for (const u of from) toUser(u, { t: 'ok', msg: `${users[ws.uid].name} möchte den Gewinn ausgezahlt haben` });
-      send(ws, { t: 'ok', msg: 'Auszahlung angefordert' });
+      const from = db.settle();
+      if (!from.length) throw 'Alle sind quitt';
+      for (const u of from) if (u !== ws.uid) toUser(u, { t: 'ok', msg: `${users[ws.uid].name} rechnet ab. Schau in die Kasse.` });
+      send(ws, { t: 'ok', msg: 'Alle mit offenen Beträgen sehen jetzt eine Erinnerung' });
       pushLobby();
     },
+    got(ws, m) { if (!db.received(ws.uid, String(m.from), m.cents)) throw 'Der Stand hat sich geändert, schau noch mal'; toUser(m.from, { t: 'ok', msg: `${users[ws.uid].name} hat ${euro(m.cents)} von dir erhalten` }); pushLobby(); },
     confirm(ws, m) { if (!db.confirmPaid(ws.uid, m.id, m.ok === true)) throw 'Diese Zahlung gibt es nicht mehr'; pushLobby(); },
   };
   const int4 = (v) => Number.isInteger(v) && v >= 0 && v < 6;
