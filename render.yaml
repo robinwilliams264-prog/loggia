@@ -4,10 +4,12 @@ services:
     name: loggia
     runtime: node
     region: frankfurt
-    plan: free # ohne festen Speicher: Konten und Kasse gehen bei Neustarts verloren
+    plan: free # ohne DATABASE_URL gehen Konten und Kasse bei Neustarts verloren
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
       - key: INVITE_CODE # frei wählen, steckt später im Einladungslink
+        sync: false
+      - key: DATABASE_URL # Verbindungsadresse einer kostenlosen Postgres-Datenbank, z. B. von neon.com
         sync: false

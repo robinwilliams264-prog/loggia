@@ -180,3 +180,30 @@ test('Schulden: Namen bleiben, Alter, Verrechnen, Kreis, Teilzahlung, viele Zufa
   }
   assert.deepEqual(tonight([M(0, { a: -500, b: 500 }), M(9e7, { a: -100, b: 100 }), P(9e7, 'a', 'b', 100)], 9e7 + 5), { a: -100, b: 100 });
 });
+test('Freunde: Anfrage, Annehmen, Link, Sichtbarkeit, Einladung', async () => {
+  const { app, port } = await boot();
+  try {
+    const [a, b, c] = [await join(port, 'Anna'), await join(port, 'Bert'), await join(port, 'Cleo')];
+    const see = (x) => x.last('lobby').users.map((u) => u.name).sort().join();
+    const sync = async (...l) => { await new Promise((r) => setTimeout(r, 70)); for (const x of l) await x.ask({ t: 'ping' }, 'pong'); };
+    await sync(a, b, c); assert.equal(see(a), 'Anna');
+    assert.match((await a.ask({ t: 'fadd', name: 'Niemand' }, 'err')).msg, /gibt es hier nicht/); await new Promise((r) => setTimeout(r, 850));
+    assert.match((await b.ask({ t: 'fadd', uid: '__proto__' }, 'err')).msg, /gibt es hier nicht/);
+    await a.ask({ t: 'fadd', name: 'bert' }, 'ok'); await sync(a, b); assert.equal(b.last('lobby').wants.length, 1); assert.deepEqual(b.last('lobby').friends, []);
+    assert.match((await c.ask({ t: 'fans', uid: a.id, ok: true }, 'err')).msg, /nicht mehr/); // fremde Anfrage
+    b.send({ t: 'fans', uid: a.id, ok: true }); await a.wait('ok'); await sync(a, b, c);
+    assert.deepEqual([a.last('lobby').friends, b.last('lobby').friends, a.last('lobby').wants], [[b.id], [a.id], []]); assert.equal(see(c), 'Cleo');
+    // Chat und Tische sehen nur Freunde
+    a.send({ t: 'chat', text: 'hallo' }); await b.wait('chat'); assert.equal(c.last('chat'), undefined);
+    const r = (await a.ask({ t: 'open', game: 'golf', mode: Object.keys((await import('../server/games.js')).GAMES.golf.modes)[0] }, (m) => m.t === 'room' && m.room)).room; await sync(a, b, c);
+    assert.equal(b.last('lobby').rooms.length, 1); assert.equal(c.last('lobby').rooms.length, 0);
+    assert.match((await a.ask({ t: 'invite', uid: c.id }, 'err')).msg, /nicht befreundet/);
+    const inv = b.wait('invite'); a.send({ t: 'invite', uid: b.id }); assert.equal((await inv).from, a.id); await sync(b); assert.equal(b.last('lobby').invites.length, 1);
+    b.send({ t: 'decline', id: r.id }); await a.wait('ok'); await sync(b); assert.equal(b.last('lobby').invites.length, 0);
+    // Persönlicher Link verbindet sofort, falscher Schlüssel nicht
+    c.send({ t: 'flink', key: 'falsch' }); await new Promise((q) => setTimeout(q, 350)); await sync(c); assert.deepEqual(c.last('lobby').friends, []);
+    c.send({ t: 'flink', key: a.last('authed').key }); await c.wait('ok'); await sync(a, c); assert.equal(see(c), 'Anna,Cleo'); assert.ok(!JSON.stringify([a.last('lobby'), c.last('lobby')]).includes('"key"'));
+    a.send({ t: 'fdel', uid: b.id }); await sync(a, b); assert.deepEqual([a.last('lobby').friends, b.last('lobby').friends], [[c.id], []]);
+    for (const x of [a, b, c]) x.ws.close();
+  } finally { app.close(); }
+});

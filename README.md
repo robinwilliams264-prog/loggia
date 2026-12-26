@@ -30,13 +30,18 @@ Der Ordner muss auf einem Server laufen, der dauerhaft an ist (kleiner Mietserve
 
 Danach am Handy im Browser „Zum Startbildschirm“ wählen, dann startet Loggia wie eine App.
 
-Am einfachsten geht es mit Render: [Loggia bei Render starten](https://render.com/deploy?repo=https://github.com/robinwilliams264-prog/loggia), dort anmelden, einen Einladungscode ausdenken, bestätigen. Danach in der App ein Konto anlegen und auf „Freunde einladen“ tippen. Der kostenlose Tarif schläft nach 15 Minuten ohne Besuch ein, braucht dann etwa eine Minute zum Aufwachen und vergisst dabei Konten und Kasse. Für eine dauerhafte Kasse einen bezahlten Tarif mit Disk nehmen, sie unter `/data` einhängen und `DATA_DIR=/data` setzen.
+Am einfachsten geht es mit Render: [Loggia bei Render starten](https://render.com/deploy?repo=https://github.com/robinwilliams264-prog/loggia), dort anmelden, einen Einladungscode ausdenken, bestätigen. Danach in der App ein Konto anlegen und auf „Freunde einladen“ tippen. Der kostenlose Tarif schläft nach 15 Minuten ohne Besuch ein, braucht dann etwa eine Minute zum Aufwachen und vergisst dabei Konten und Kasse. Damit nichts verloren geht, eine kostenlose Postgres-Datenbank anlegen (z. B. bei [Neon](https://neon.com)) und ihre Verbindungsadresse bei Render unter „Environment“ als `DATABASE_URL` eintragen. Die Adresse ist ein Passwort und gehört nicht ins Repo. Im Profil steht dann „Speicher: dauerhaft“.
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |
+| `DATABASE_URL` | Postgres-Datenbank statt Datei in `data/` | leer |
 | `INVITE_CODE` | eigener Einladungscode | zufällig |
 | `MAX_STAKE_EUR` | höchster Einsatz | 20 |
 | `MAX_DEBT_EUR` | ab diesem Minus kann man nichts mehr setzen | 50 |
+
+## Freunde
+
+Jeder hat ein eigenes Konto (Name und PIN). Freunde addet man im Reiter „Freunde“ per Name oder schickt seinen persönlichen Link: Wer sich darüber anmeldet, ist sofort befreundet. Freunde sehen sich gegenseitig, ihre Tische und den Chat und laden sich mit einem Tipp zum Spiel ein.
 
 ## So läuft das Geld
 

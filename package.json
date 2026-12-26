@@ -4,7 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Private Online-Minispiele für den Freundeskreis",
-  "scripts": { "start": "node server/index.js", "test": "node --test test/*.test.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "ws": "^8.18.0" }
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "ws": "^8.18.0"
+  }
 }

@@ -10,13 +10,12 @@ import { cleanPaypal, tonight, euroText as euro } from '../shared/kasse.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 
-export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs = 60000 }) {
-  const db = new Store(file);
-  if (code) db.d.code = code;
-  if (!db.d.code) { db.d.code = id(4); }
-  db.save();
+export function createApp({ file, cloud = null, temp = false, code, maxStake = 2000, maxDebt = 5000, graceMs = 60000 }) {
+  const db = new Store(file, cloud);
+  const setCode = () => { const c = code || db.d.code || id(4); if (c !== db.d.code || !cloud) { db.d.code = c; db.save(); } };
+  setCode();
   const rooms = new Map(), online = new Map(); // online: uid -> ws
-  const users = db.d.users;
+  let users = db.d.users;
 
   // ---------- Dateien ----------
   const server = http.createServer((req, res) => {
@@ -46,23 +45,33 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   const send = (ws, m) => raw(ws, JSON.stringify(m));
   const toUser = (uid, m) => send(online.get(uid), m);
   const toRoom = (r, m) => { const s = JSON.stringify(m); for (const x of r.seats) if (!x.bot) raw(online.get(x.uid), s); };
-  const toAll = (m) => { const s = JSON.stringify(m); for (const ws of online.values()) raw(ws, s); };
 
   const roomOf = (uid) => [...rooms.values()].find((r) => r.seats.some((s) => s.uid === uid));
   const minOf = (r) => Math.max(GAMES[r.game].min, GAMES[r.game].modes[r.mode].min || 0);
   const pub = (r) => ({
-    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
+    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, inv: [...r.inv.keys()], max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
     seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, fig: s.bot ? '' : users[s.uid].fig || '', ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
   });
-  const lobby = () => { const day = tonight(db.d.ledger.slice(-400)); return {
-    t: 'lobby',
-    users: Object.values(users).map((u) => ({ id: u.id, name: u.name, color: u.color, fig: u.fig || '', paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, online: online.has(u.id), balance: db.balance(u.id), today: day[u.id] || 0 })),
-    rooms: [...rooms.values()].filter((r) => !r.solo).map(pub),
-    plan: db.plan(), pending: db.d.pending, asks: Object.keys(db.d.asks),
-    ledger: db.d.ledger.slice(-40).reverse(),
-  }; };
+  // Jeder sieht nur sich, seine Freunde und Leute, mit denen er am Tisch sitzt oder noch Geld offen hat.
+  const sees = (me) => { const s = new Set([me, ...users[me].friends]); return (...ids) => ids.includes(me) || ids.every((u) => s.has(u)); };
+  const shared = () => ({ day: tonight(db.d.ledger.slice(-400)), plan: db.plan(), rooms: [...rooms.values()].filter((r) => !r.solo) });
+  function lobby(me, { day, plan, rooms: all } = shared()) {
+    const see = sees(me), friends = new Set(users[me].friends), known = new Set([me, ...friends]);
+    const mine = all.filter((r) => r.inv.has(me) || r.seats.some((s) => s.uid === me || friends.has(s.uid)));
+    const pl = plan.filter((p) => see(p.from, p.to)), pend = db.d.pending.filter((p) => p.from === me || p.to === me);
+    const led = db.d.ledger.filter((e) => see(...Object.keys(e.deltas))).slice(-40).reverse(), wants = db.d.wants.filter((w) => w.from === me || w.to === me);
+    for (const r of mine) for (const s of r.seats) known.add(s.uid);
+    for (const p of [...pl, ...pend, ...wants]) known.add(p.from).add(p.to);
+    for (const e of led) for (const u of Object.keys(e.deltas)) known.add(u);
+    const r0 = roomOf(me); if (r0?.uids) for (const u of r0.uids) if (users[u]) known.add(u);
+    return {
+      t: 'lobby', friends: [...friends], wants, invites: mine.filter((r) => r.state === 'wait' && r.inv.has(me) && r.seats.length < GAMES[r.game].max).map((r) => ({ id: r.id, from: r.inv.get(me) })),
+      users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
+      rooms: mine.map(pub), plan: pl, pending: pend, asks: Object.keys(db.d.asks).filter((u) => known.has(u)), ledger: led,
+    };
+  }
   let lobbyTimer = null;
-  const pushLobby = () => { lobbyTimer ??= setTimeout(() => { lobbyTimer = null; toAll(lobby()); }, 40); };
+  const pushLobby = () => { lobbyTimer ??= setTimeout(() => { lobbyTimer = null; const all = shared(); for (const [u, ws] of online) send(ws, lobby(u, all)); }, 40); };
   const pushRoom = (r) => { toRoom(r, { t: 'room', room: pub(r) }); pushLobby(); };
 
   // ---------- Tische ----------
@@ -72,7 +81,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     solo = !!solo;
     if (solo) stake = 0;
     if (!Number.isInteger(stake) || stake < 0 || stake > maxStake) throw `Einsatz geht von 0 bis ${euro(maxStake)}`;
-    const r = { id: id(4), game, mode, stake, solo, state: 'wait', round: 0, seats: [{ uid, ready: false }], g: null };
+    const r = { id: id(4), game, mode, stake, solo, state: 'wait', round: 0, seats: [{ uid, ready: false }], g: null, inv: new Map() };
     rooms.set(r.id, r);
     if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) r.seats.push({ uid: 'bot', bot: true, ready: true, name: c > 1 && `Computer ${i}` }); start(r); } else pushRoom(r);
   }
@@ -83,8 +92,16 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     if (!r || r.solo) throw 'Diesen Tisch gibt es nicht mehr';
     if (r.state !== 'wait') throw 'Da läuft gerade ein Spiel';
     if (r.seats.length >= GAMES[r.game].max) throw 'Der Tisch ist voll';
-    r.seats.push({ uid, ready: false });
+    r.seats.push({ uid, ready: false }); r.inv.delete(uid);
     pushRoom(r);
+  }
+  function invite(uid, to) {
+    const r = roomOf(uid);
+    if (!r || r.solo || r.state !== 'wait') throw 'Mach erst einen Tisch auf';
+    if (!db.isFriend(uid, to)) throw 'Ihr seid noch nicht befreundet';
+    if (r.seats.length >= GAMES[r.game].max) throw 'Der Tisch ist voll';
+    if (r.seats.some((s) => s.uid === to) || r.inv.has(to)) return;
+    r.inv.set(to, uid); toUser(to, { t: 'invite', from: uid, room: pub(r) }); pushRoom(r);
   }
   function leaveRoom(uid) {
     const r = roomOf(uid);
@@ -204,9 +221,9 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     ws.uid = u.id;
     online.set(u.id, ws);
     if (old && old !== ws) { send(old, { t: 'replaced' }); old.uid = null; old.close(); }
-    send(ws, { t: 'authed', me: u.id, token, code: db.d.code, limits: { maxStake, maxDebt } });
-    send(ws, { t: 'chatlog', list: db.d.chat });
-    send(ws, lobby());
+    send(ws, { t: 'authed', me: u.id, token, code: db.d.code, key: u.key, temp, limits: { maxStake, maxDebt } });
+    send(ws, { t: 'chatlog', list: db.d.chat.filter((c) => c.uid === u.id || db.isFriend(u.id, c.uid)) });
+    send(ws, lobby(u.id));
     const r = roomOf(u.id), s = r?.seats.find((x) => x.uid === u.id);
     if (r && !s.gone) { if (r.state === 'play') returned(r, s); else send(ws, { t: 'room', room: pub(r) }); pushRoom(r); } else send(ws, { t: 'room', room: null });
     pushLobby();
@@ -245,8 +262,35 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
       const c = { id: id(5), uid: ws.uid, ts: now, text };
       db.d.chat = [...db.d.chat, c].slice(-150);
       db.save();
-      toAll({ t: 'chat', c });
+      for (const u of [ws.uid, ...users[ws.uid].friends]) toUser(u, { t: 'chat', c });
     },
+    // Freunde: per Name anfragen oder über den persönlichen Link sofort verbinden
+    fadd(ws, m) {
+      const now = Date.now(); if (now - (ws.lastAdd || 0) < 800) throw 'Langsam, langsam'; ws.lastAdd = now;
+      const u = m.uid ? users[Object.hasOwn(users, m.uid) ? m.uid : ''] : db.byName(m.name ?? ''), me = users[ws.uid];
+      if (!u) throw 'Den Namen gibt es hier nicht. Schreibt man ihn genau so?';
+      if (u === me) throw 'Das bist du selbst';
+      if (db.isFriend(me.id, u.id)) throw `${u.name} ist schon dein Freund`;
+      const r = db.want(me.id, u.id);
+      if (r === 'dup') throw `${u.name} hat deine Anfrage noch nicht beantwortet`;
+      send(ws, { t: 'ok', msg: r === 'friend' ? `Du und ${u.name} seid jetzt Freunde` : `Anfrage an ${u.name} geschickt` });
+      toUser(u.id, { t: 'ok', msg: r === 'friend' ? `Du und ${me.name} seid jetzt Freunde` : `${me.name} will dich adden` });
+      pushLobby();
+    },
+    flink(ws, m) {
+      const now = Date.now(); if (now - (ws.lastAdd || 0) < 300) return; ws.lastAdd = now;
+      const u = typeof m.key === 'string' && m.key && Object.values(users).find((x) => x.key === m.key), me = users[ws.uid];
+      if (!u || !db.befriend(me.id, u.id)) return;
+      send(ws, { t: 'ok', msg: `Du und ${u.name} seid jetzt Freunde` }); toUser(u.id, { t: 'ok', msg: `Du und ${me.name} seid jetzt Freunde` }); pushLobby();
+    },
+    fans(ws, m) {
+      const w = db.d.wants.find((x) => x.from === m.uid && x.to === ws.uid); if (!w) throw 'Die Anfrage gibt es nicht mehr';
+      if (m.ok === true) { db.befriend(ws.uid, w.from); toUser(w.from, { t: 'ok', msg: `Du und ${users[ws.uid].name} seid jetzt Freunde` }); } else { db.dropWant(ws.uid, w.from); db.save(); }
+      pushLobby();
+    },
+    fdel(ws, m) { if (typeof m.uid === 'string') { db.unfriend(ws.uid, m.uid); pushLobby(); } },
+    invite(ws, m) { invite(ws.uid, m.uid); },
+    decline(ws, m) { const r = rooms.get(m.id), from = r?.inv.get(ws.uid); if (!from) return; r.inv.delete(ws.uid); toUser(from, { t: 'ok', msg: `${users[ws.uid].name} kann gerade nicht` }); pushRoom(r); },
     open(ws, m) { openRoom(ws.uid, m); },
     join(ws, m) { joinRoom(ws.uid, m.id); },
     leave(ws) { leaveRoom(ws.uid); },
@@ -270,7 +314,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
       const now = Date.now();
       if (now - (ws.lastAsk || 0) < 5000) return;
       ws.lastAsk = now;
-      const from = db.settle();
+      const see = sees(ws.uid), from = db.settle((p) => see(p.from, p.to));
       if (!from.length) throw 'Alle sind quitt';
       for (const u of from) if (u !== ws.uid) toUser(u, { t: 'ok', msg: `${users[ws.uid].name} rechnet ab. Schau in die Kasse.` });
       send(ws, { t: 'ok', msg: 'Alle mit offenen Beträgen sehen jetzt eine Erinnerung' });
@@ -282,8 +326,17 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   const int4 = (v) => Number.isInteger(v) && v >= 0 && v < 6;
 
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
+  // Datenbank wurde von einem anderen Server weitergeschrieben: dessen Stand laden, alle verbinden sich neu.
+  function reset(data) {
+    for (const r of rooms.values()) { r.g?.stop(); for (const s of r.seats) clearTimeout(s.timer); }
+    rooms.clear(); online.clear(); db.load(data); users = db.d.users; setCode();
+    for (const ws of wss.clients) { ws.uid = null; ws.close(); }
+  }
+  let checked = !cloud;
+  if (cloud) cloud.onLost = reset;
   wss.on('connection', (ws, req) => {
     ws.ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',').pop().trim();
+    if (!checked) { checked = true; cloud.check().catch(() => { checked = false; }); }
     ws.alive = true;
     ws.n = 0;
     ws.on('error', () => {});
