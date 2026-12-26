@@ -7,16 +7,16 @@ export const HAUS_GROUPS = [['Ziel', { 3000: '3.000 $', 5000: '5.000 $', 7000: '
 // Aufbau wie bei Monopoly: Start unten rechts, im Uhrzeigersinn, je Seite zwei ganze Farben mit einem Stadtwerk dazwischen, nach und nach teurer.
 // Ecken nach Platos Bankroll: Start (die Loggia), Gefängnis, Tausch (der Flohmarkt), Ereignis.
 export const GROUP_COLORS = ['#8a5a36', '#86cdec', '#d9489a', '#f08a2c', '#d93a35', '#f2c832', '#2f9a4b', '#2f4fc4'];
-// Hannover, von günstig nach teuer, jede Farbe ein Viertel: [Name, Preis, Aufschrift auf dem Feld, kurzer Name]
+// Viertel und Orte in und um Hannover, von günstig nach teuer, ganz oben die Wiehbergstraße: [Name, Preis, Aufschrift auf dem Feld]
 const G = [
-  [['Sahlkamp', 60, 'Sahlkamp'], ['Mühlenberg', 60, 'Mühlen-|berg']],
-  [['Limmerstraße', 100, 'Limmer-|straße'], ['Küchengarten', 100, 'Küchen-|garten'], ['Lindener Markt', 120, 'Lindener|Markt']],
-  [['Klagesmarkt', 140, 'Klages-|markt'], ['Engelbosteler Damm', 140, 'E-Damm', 'E-Damm'], ['Welfengarten', 160, 'Welfen-|garten']],
-  [['Fiedelerplatz', 180, 'Fiedeler-|platz'], ['Wiehbergstraße', 200, 'Wiehberg-|straße']],
-  [['Sallstraße', 220, 'Sall-|straße'], ['Marienstraße', 220, 'Marien-|straße'], ['Hildesheimer Straße', 240, 'Hildes-|heimer', 'Hildesheimer']],
-  [['Podbielskistraße', 260, 'Podbi', 'Podbi'], ['Lister Meile', 280, 'Lister|Meile']],
-  [['Georgstraße', 300, 'Georg-|straße'], ['Luisenstraße', 300, 'Luisen-|straße'], ['Kröpcke', 320, 'Kröpcke']],
-  [['Maschsee', 350, 'Masch-|see'], ['Herrenhausen', 400, 'Herren-|hausen']],
+  [['Laatzen', 60, 'Laatzen'], ['Mühlenberg', 60, 'Mühlen-|berg']],
+  [['Garbsen', 100, 'Garbsen'], ['Sahlkamp', 100, 'Sahl-|kamp'], ['Vahrenheide', 120, 'Vahren-|heide']],
+  [['Stöcken', 140, 'Stöcken'], ['Hainholz', 140, 'Hain-|holz'], ['Ricklingen', 160, 'Rick-|lingen']],
+  [['Limmer', 180, 'Limmer'], ['Linden', 200, 'Linden']],
+  [['Nordstadt', 220, 'Nord-|stadt'], ['Döhren', 220, 'Döhren'], ['Südstadt', 240, 'Süd-|stadt']],
+  [['List', 260, 'List'], ['Oststadt', 280, 'Ost-|stadt']],
+  [['Kirchrode', 300, 'Kirch-|rode'], ['Waldhausen', 300, 'Wald-|hausen'], ['Isernhagen', 320, 'Isern-|hagen']],
+  [['Zooviertel', 350, 'Zoo-|viertel'], ['Wiehbergstraße', 400, 'Wiehberg-|straße']],
 ];
 export const PUB = 8; // Gruppe der Stadtwerke
 const pub = [['Hauptbahnhof', 'zug', 'Haupt-|bahnhof'], ['Lindener Hafen', 'schiff', 'Lindener|Hafen'], ['Heizkraftwerk', 'strom', 'Heiz-|kraftwerk'], ['Flughafen', 'flug', 'Flug-|hafen']], corner = [{ t: 'start', name: 'Loggia' }, { t: 'knast', name: 'Gefängnis' }, { t: 'tausch', name: 'Flohmarkt' }, { t: 'karte', name: 'Ereignis' }];
