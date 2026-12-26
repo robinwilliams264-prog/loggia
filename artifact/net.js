@@ -3,6 +3,7 @@
 import { GAMES } from './engine/games.js';
 import { potDeltas, Debts, tonight, euroText, cleanPaypal } from './shared/kasse.js';
 export const ARTIFACT = true;
+const FROM = Date.UTC(2026, 11, 26, 22, 39); // Neuanfang: Siege, Level und Kasse zählen erst ab hier
 const MAX_STAKE = 2000, MAX_DEBT = 5000, GRACE = 60000, HOST_GRACE = 25000, STALE = 14000;
 const COLORS = ['tomate', 'gelb', 'blau', 'gruen', 'lila', 'pink', 'tuerkis', 'braun'];
 const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -22,8 +23,8 @@ export function openSocket() {
   const okMatch = (m) => m && Array.isArray(m.uids) && Array.isArray(m.winners) && m.deltas && typeof m.deltas === 'object'
     && Object.values(m.deltas).every(Number.isSafeInteger) && Object.keys(m.deltas).every((u) => m.uids.includes(u)) && Object.values(m.deltas).reduce((a, b) => a + b, 0) === 0;
   const okPay = (p) => p && typeof p.from === 'string' && typeof p.to === 'string' && p.from !== p.to && Number.isSafeInteger(p.cents) && p.cents > 0;
-  const matches = () => Object.entries(D.matches).filter(([, m]) => okMatch(m));
-  const pays = (done) => Object.entries(D.payments).filter(([, p]) => okPay(p) && !!p.ok === done).map(([id, p]) => ({ id, ...p }));
+  const matches = () => Object.entries(D.matches).filter(([, m]) => okMatch(m) && m.ts >= FROM);
+  const pays = (done) => Object.entries(D.payments).filter(([, p]) => okPay(p) && p.ts >= FROM && !!p.ok === done).map(([id, p]) => ({ id, ...p }));
   function balances() {
     const b = {};
     for (const [, m] of matches()) for (const [u, c] of Object.entries(m.deltas)) b[u] = (b[u] || 0) + c;

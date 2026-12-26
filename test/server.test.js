@@ -207,3 +207,10 @@ test('Freunde: Anfrage, Annehmen, Link, Sichtbarkeit, Einladung', async () => {
     for (const x of [a, b, c]) x.ws.close();
   } finally { app.close(); }
 });
+
+test('Neuanfang: Statistik und Kasse einmal auf null, Konten und Freunde bleiben', () => {
+  const f = tmp(), s = new Store(f), [a, b] = ['A1', 'B1'].map((name) => s.addUser({ name, pin: '1234' })); s.befriend(a.id, b.id);
+  Object.assign(a, { played: 5, won: 3, g: { golf: 3 } }); s.book({ type: 'match', deltas: { [a.id]: 200, [b.id]: -200 } }); s.d.asks[a.id] = 1; s.d.pending.push({ id: 'p', from: b.id, to: a.id, cents: 50 }); delete s.d.reset; s.save();
+  const t = new Store(f), u = t.d.users[a.id]; assert.deepEqual([u.played, u.won, u.g, t.balance(a.id), t.plan(), t.d.pending, t.d.asks, t.fresh], [0, 0, {}, 0, [], [], {}, true]); assert.ok(t.isFriend(a.id, b.id) && t.checkPin(u, '1234'));
+  u.played = 1; t.book({ type: 'match', deltas: { [a.id]: 100, [b.id]: -100 } }); t.save(); const v = new Store(f); assert.deepEqual([v.d.users[a.id].played, v.balance(a.id), v.fresh], [1, 100, false]); // nur einmal
+});

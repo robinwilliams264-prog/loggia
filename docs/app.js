@@ -81,7 +81,6 @@ function gate() {
   field('Name', { name: 'name', required: true, minlength: 2, maxlength: 16, autocomplete: 'username', value: reg ? '' : mem.name || '' }),
   !ARTIFACT && field('PIN', { name: 'pin', type: 'password', required: true, minlength: 4, maxlength: 64, autocomplete: reg ? 'new-password' : 'current-password' }, reg ? 'Mindestens 4 Zeichen. Damit meldest du dich auf anderen Geräten an.' : null),
   reg && !ARTIFACT && field('Einladungscode', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'none', value: S.code || '' }, 'Steht im Einladungslink deiner Freunde.'),
-  reg && field('PayPal.Me-Name (freiwillig)', { name: 'paypal', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' }, 'Damit Freunde dir Gewinne direkt schicken können.'),
   reg && charPick(who, color, (f, c) => { who = f; color = c; }),
   reg && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'adult', required: true }), h('span', {}, 'Ich bin mindestens 18')),
   h('button', { class: 'pri' }, reg ? 'Mitspielen' : 'Anmelden'));
@@ -336,7 +335,7 @@ async function remind(p) {
 }
 function payRow(p) {
   const to = user(p.to);
-  return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), why(p), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Bitte jetzt bezahlen'), !to.paypal && h('small', {}, 'Hat keinen PayPal.Me-Namen hinterlegt')),
+  return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), why(p), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Bitte jetzt bezahlen')),
     to.paypal && h('a', { class: 'pri sm', href: ppLink(to, p.cents), target: '_blank', rel: 'noopener noreferrer' }, 'PayPal öffnen'),
     to.paypal && h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Überwiesen'),
     h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents, cash: true }) }, 'Bar bezahlt'));
@@ -348,7 +347,7 @@ function kasse() {
   return h('div', {},
     h('div', { class: 'stand ' + (me.balance < 0 ? 'neg' : '') }, h('small', {}, 'Dein Stand'), h('strong', {}, balText(me.balance)), h('p', {}, get.length && mine.length ? `Du bekommst ${euro(sum(get))} und zahlst ${euro(sum(mine))}.` : me.balance > 0 ? 'So viel bekommst du noch.' : me.balance < 0 ? 'So viel schuldest du noch.' : 'Keine offenen Beträge.')),
     inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`), h('small', {}, p.cash ? 'bar' : 'per PayPal')), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
-    get.length > 0 && h('section', { class: 'owe' }, h('h2', {}, 'Schulden dir noch Geld'), get.map(getRow), !me.paypal && h('p', { class: 'warn' }, 'Trag im Profil deinen PayPal.Me-Namen ein, dann geht es mit einem Tipp.')),
+    get.length > 0 && h('section', { class: 'owe' }, h('h2', {}, 'Schulden dir noch Geld'), get.map(getRow)),
     mine.length > 0 && h('section', {}, h('h2', {}, 'Du schuldest noch'), mine.map(payRow)),
     out.length > 0 && h('section', {}, h('h2', {}, 'Wartet auf Bestätigung'), out.map((p) => h('div', { class: 'pay' }, face(user(p.to), 40), h('b', { class: 'grow' }, `${euro(p.cents)} an ${user(p.to).name}`), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Zurückziehen')))),
     rest.length > 0 && h('section', {}, h('h2', {}, 'Offen bei den anderen'), h('ul', { class: 'list' }, rest.map((p) => h('li', {}, face(user(p.from), 34), h('div', { class: 'grow' }, h('b', {}, `${user(p.from).name} an ${user(p.to).name}`), why(p)), h('b', {}, euro(p.cents)))))),
@@ -377,7 +376,7 @@ function profil() {
   const limit = h('input', { inputmode: 'decimal', placeholder: 'z. B. 10', value: +mem.limit ? String(mem.limit / 100).replace('.', ',') : '', onchange: () => { const v = Math.round(parseFloat(limit.value.replace(',', '.')) * 100); if (v > 0) { mem.limit = v; toast(`Limit: ${euro(v)} pro Abend`); } else { delete mem.limit; limit.value = ''; toast('Kein eigenes Limit'); } } });
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
   return h('div', {}, h('div', { class: 'who1' }, h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
-    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who, paypal: pp.value }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Deine Freunde und Mitspieler sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
+    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who, paypal: pp.value }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name (freiwillig)'), pp, h('small', {}, 'Name oder ganzer Link. Deine Freunde und Mitspieler sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
     h('label', { class: 'field' }, h('span', {}, 'Mein Limit pro Abend'), limit, h('small', {}, 'So viel willst du an einem Abend höchstens verlieren. Leer heißt kein eigenes Limit. Gilt nur auf diesem Gerät.')),
     sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && installCard(true), !ARTIFACT && h('p', { class: 'mut' }, S.temp ? 'Speicher: nur vorübergehend. Konten und Kasse gehen bei einem Neustart verloren.' : 'Speicher: dauerhaft'),

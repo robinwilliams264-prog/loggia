@@ -6,6 +6,7 @@ import { Debts } from '../shared/kasse.js';
 export { potDeltas } from '../shared/kasse.js';
 
 export const COLORS = ['tomate', 'gelb', 'blau', 'gruen', 'lila', 'pink', 'tuerkis', 'braun'];
+const RESET = 1; // Vorsicht: Zahl erhöhen löscht beim nächsten Start einmal alle Siege, Level, Schulden und Buchungen. Konten, Freunde und Chat bleiben.
 export const id = (n = 8) => crypto.randomBytes(n).toString('hex');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -16,6 +17,8 @@ export class Store {
   }
   load(data) {
     this.d = { code: null, users: {}, ledger: [], pending: [], asks: {}, chat: [], wants: [], ...data };
+    this.fresh = this.d.reset !== RESET;
+    if (this.fresh) { Object.assign(this.d, { reset: RESET, ledger: [], pending: [], asks: {} }); for (const u of Object.values(this.d.users)) { u.played = 0; u.won = 0; u.g = {}; } }
     const all = Object.values(this.d.users); // Konten von früher kannten sich alle
     for (const u of all) { u.key ||= id(9); u.friends ||= all.filter((x) => x !== u && !x.friends?.length).map((x) => x.id); }
     for (const u of all) for (const f of u.friends) if (this.d.users[f] && !this.d.users[f].friends.includes(u.id)) this.d.users[f].friends.push(u.id);

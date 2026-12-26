@@ -12,7 +12,7 @@ const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=u
 
 export function createApp({ file, cloud = null, temp = false, code, maxStake = 2000, maxDebt = 5000, graceMs = 60000 }) {
   const db = new Store(file, cloud);
-  const setCode = () => { const c = code || db.d.code || id(4); if (c !== db.d.code || !cloud) { db.d.code = c; db.save(); } };
+  const setCode = () => { const c = code || db.d.code || id(4); if (c !== db.d.code || !cloud || db.fresh) { db.d.code = c; db.save(); } };
   setCode();
   const rooms = new Map(), online = new Map(); // online: uid -> ws
   let users = db.d.users;
