@@ -1,6 +1,6 @@
 // Tischfußball: abwechselnd schnipst jede Seite einen ihrer fünf Korken, der Ball muss ins gegnerische Tor.
 // Nur + - * / und Wurzel, fester Takt: Server und Handys rechnen dieselbe Bewegung.
-export const KW = 340, KH = 540, GOAL_W = 116, DR = 19, BR = 11, MAX_V = 1000, DT = 1 / 120, MAX_TICKS = 960;
+export const KW = 340, KH = 540, GOAL_W = 116, DR = 19, BR = 11, MAX_V = 1000, DT = 1 / 120, MAX_TICKS = 960, POST = 4;
 // Tisch-Einstellungen: Tore-Pässe-Bälle, z. B. „3-1-1“
 export const KICKER_GROUPS = [{ label: 'Tore zum Sieg', opts: { 1: '1', 2: '2', 3: '3', 5: '5', 7: '7' } }, { label: 'Pässe pro Zug', opts: { 0: 'keine', 1: '1', 2: '2', 3: '3' } }, { label: 'Bälle', opts: { 1: '1', 2: '2' } }];
 export const KICKER_MODES = {};
@@ -38,7 +38,7 @@ const POSTS = [[L, 0], [R, 0], [L, KH], [R, KH]];
 export function stepShot(s) {
   if (s.over) return;
   const { o } = s;
-  s.hit = 0; s.wall = 0; s.n++;
+  s.hit = 0; s.wall = 0; s.post = 0; s.n++;
   let moving = false;
   for (const a of o) {
     if (a.vx === 0 && a.vy === 0) continue;
@@ -65,22 +65,23 @@ export function stepShot(s) {
   }
   for (const a of o) {
     const bounce = (v) => { if (v > s.wall) s.wall = v; return v * 0.78; };
-    if (a.x < a.r) { a.x = a.r; if (a.vx < 0) a.vx = bounce(-a.vx); }
-    if (a.x > KW - a.r) { a.x = KW - a.r; if (a.vx > 0) a.vx = -bounce(a.vx); }
-    if (a.ball && a.x > L && a.x < R) { // vor dem offenen Tor: nur die Pfosten zählen
+    if (a.x < a.r) { a.x = a.r; if (a.vx < 0) { a.vx = bounce(-a.vx); a.vy *= 0.97; } }
+    if (a.x > KW - a.r) { a.x = KW - a.r; if (a.vx > 0) { a.vx = -bounce(a.vx); a.vy *= 0.97; } }
+    if (a.ball && a.x > L && a.x < R) { // vor dem offenen Tor: nur Pfosten und Netz zählen
       for (const [px, py] of POSTS) {
         const dx = a.x - px, dy = a.y - py, d2 = dx * dx + dy * dy;
-        if (d2 >= a.r * a.r || d2 === 0) continue;
+        if (d2 >= (a.r + POST) * (a.r + POST) || d2 === 0) continue;
         const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, v = a.vx * nx + a.vy * ny;
-        a.x = px + nx * a.r; a.y = py + ny * a.r;
-        if (v < 0) { const k = -1.78 * v; a.vx += k * nx; a.vy += k * ny; if (-v > s.wall) s.wall = -v; }
+        a.x = px + nx * (a.r + POST); a.y = py + ny * (a.r + POST);
+        if (v < 0) { const k = -1.78 * v; a.vx += k * nx; a.vy += k * ny; if (-v > s.post) s.post = -v; }
       }
-      if (a.y < 0) { s.goal = 0; s.over = true; return; }
-      if (a.y > KH) { s.goal = 1; s.over = true; return; }
+      if (a.y < 0) { a.vy -= 300 * DT; moving = true; } else if (a.y > KH) { a.vy += 300 * DT; moving = true; } // im Tor fällt der Boden ab: Auf der Linie bleibt nichts liegen
+      if (a.y < -a.r) { s.goal = 0; s.over = true; return; } // Tor zählt erst, wenn der Ball ganz über der Linie ist
+      if (a.y > KH + a.r) { s.goal = 1; s.over = true; return; }
       continue;
     }
-    if (a.y < a.r) { a.y = a.r; if (a.vy < 0) a.vy = bounce(-a.vy); }
-    if (a.y > KH - a.r) { a.y = KH - a.r; if (a.vy > 0) a.vy = -bounce(a.vy); }
+    if (a.y < a.r) { a.y = a.r; if (a.vy < 0) { a.vy = bounce(-a.vy); a.vx *= 0.97; } }
+    if (a.y > KH - a.r) { a.y = KH - a.r; if (a.vy > 0) { a.vy = -bounce(a.vy); a.vx *= 0.97; } }
   }
   if (!moving || s.n >= MAX_TICKS) s.over = true;
 }
@@ -90,13 +91,13 @@ export function run(pos, i, vx, vy, opt) { const s = newShot(pos, i, vx, vy, opt
 export function botShot(pos, p, opt = {}, rnd = Math.random) {
   let best = null;
   const gy = p ? KH : 0;
-  for (let i = p * 5; i < p * 5 + 5; i++) for (let n = 0; n < 9; n++) {
-    const [bx, by] = pos[10 + (n % (pos.length - 10))], tx = KW / 2 + (n % 3 - 1) * 42, gx = tx - bx, gyy = gy - by, gl = Math.sqrt(gx * gx + gyy * gyy) || 1;
-    const own = opt.hold?.d === i, x = (own ? tx + (n - 4) * 12 : bx - gx / gl * (DR + BR) * (n < 6 ? 1 : 0)) - pos[i][0], y = (own ? gy : by - gyy / gl * (DR + BR) * (n < 6 ? 1 : 0)) - pos[i][1], l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
+  for (let i = p * 5; i < p * 5 + 5; i++) for (let n = 0; n < 15; n++) {
+    const [bx, by] = pos[10 + (n % (pos.length - 10))], tx = KW / 2 + (n % 3 - 1) * 36, gx = tx - bx, gyy = gy - by, gl = Math.sqrt(gx * gx + gyy * gyy) || 1;
+    const own = opt.hold?.d === i, x = (own ? tx + (n - 7) * 9 : bx - gx / gl * (DR + BR) * (n < 12 ? 1 : 0)) - pos[i][0], y = (own ? gy : by - gyy / gl * (DR + BR) * (n < 12 ? 1 : 0)) - pos[i][1], l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
     const r = run(pos, i, x / l * v, y / l * v, opt), b = r.pos[10], adv = p ? b[1] : KH - b[1];
     const val = (r.goal === p ? 2000 : r.goal >= 0 ? -2000 : adv + (r.stuck ? 160 : 0)) + rnd() * 60;
     if (!best || val > best.val) best = { val, i, vx: x / l * v, vy: y / l * v };
   }
-  const e = (rnd() - 0.5) * 0.13;
+  const e = (rnd() - 0.5) * 0.08;
   return { i: best.i, vx: Math.round((best.vx - best.vy * e) * 0.97), vy: Math.round((best.vy + best.vx * e) * 0.97) };
 }

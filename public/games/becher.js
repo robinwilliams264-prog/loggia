@@ -1,11 +1,11 @@
-import { CUP_R, FLY, toss } from '../shared/becher.js';
+import { CUP_R, FLY, HOP, toss } from '../shared/becher.js';
 import { Stage, COLORS, fx, swipe, flick, rr, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
 // Tisch in Perspektive: Bildschirmpunkt und Maßstab
 const P = (x, y) => { const t = y / 230, k = 1.42 - 0.62 * t; return [180 + x * k * 1.05, 520 - 330 * (t * 1.28 - 0.28 * t * t), k]; };
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
-    this.stage = new Stage(x.box, 360, 560); this.t = 0; this.sp = new Sparks(); this.queue = []; this.gone = [];
+    this.stage = new Stage(x.box, 360, 560); this.t = 0; this.sp = new Sparks(); this.queue = []; this.gone = []; this.wob = [];
     this.apply(snap);
     this.sw = swipe(this.stage, { can: () => this.turn === this.seat && !this.an && !this.queue.length, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
       const p = Math.round(1000 * flick(speed)), y = 20 + p * 0.21, [px, py] = P(1, y), x = slope * (505 - py) / (px - 180); // landet genau in Wischrichtung
@@ -27,16 +27,17 @@ export default class {
     let cups = an ? an.d.from : this.cups[foe];
     if (an) {
       an.t += dt;
-      const { l } = an, u = Math.min(1, an.t / FLY);
-      if (u >= 1 && !an.hit) {
-        an.hit = true; const [sx, sy] = P(l.x, l.y);
-        if (l.hit >= 0) { fx('splash'); fx('goal', 0.5); this.sp.add(sx, sy - 34, 30, ['#ffd977', '#fff', '#f5b82e'], 150, { up: 120 }); this.txt = { t: 0, s: 'Drin!', x: sx, y: sy - 60 }; } else if (l.rim >= 0) { fx('clack'); this.txt = { t: 0, s: 'Rand!', x: sx, y: sy - 60 }; } else fx('wall', 0.5);
+      const { l } = an, hopEnd = FLY + (l.hop ? HOP : 0);
+      if (an.t >= FLY && !an.tap) { an.tap = true; if (l.hop) { const [sx, sy] = P(l.x, l.y); if (l.rim >= 0) { fx('lip', 0.8); this.wob[l.rim] = 0.5; this.sp.add(sx, sy - 34, 5, ['#fff', '#ffd977'], 80, { r: 2 }); } else fx('clack', 0.35); } }
+      if (an.t >= hopEnd && !an.hit) {
+        an.hit = true; const [sx, sy] = l.hit >= 0 ? P(...an.d.from[l.hit]) : P(l.x2, Math.min(225, l.y2));
+        if (l.hit >= 0) { fx('splash'); fx('goal', 0.5); this.sp.add(sx, sy - 34, 30, ['#ffd977', '#fff', '#f5b82e'], 150, { up: 120 }); this.txt = { t: 0, s: l.rim >= 0 ? 'Vom Rand rein!' : l.table ? 'Aufsetzer!' : 'Drin!', x: Math.max(125, Math.min(235, sx)), y: sy - 60 }; } else if (l.rim >= 0) { fx('wall', 0.4); this.txt = { t: 0, s: 'Rand!', x: sx, y: sy - 60 }; } else fx('wall', 0.5);
       }
       if (an.hit && l.hit >= 0) cups = cups.filter((_, i) => i !== l.hit);
-      if (an.t > FLY + 0.6 && !an.d.guess) { const d = an.d; this.an = null; this.apply(d); this.next(); }
+      if (an.t > l.ms / 1000 - 0.05 && !an.d.guess) { const d = an.d; this.an = null; this.apply(d); this.next(); }
     }
-    const items = cups.map(([x, y]) => ({ y, d: () => this.cup(c, x, y, COLORS[this.colors[foe]]) }));
-    if (an) items.push({ y: an.hit && an.l.hit < 0 ? 0 : an.l.y + 1, d: () => this.flight(c, an) });
+    const items = cups.map((q) => { const i = an ? an.d.from.indexOf(q) : -1, w = i >= 0 && this.wob[i] > 0 ? Math.sin(this.wob[i] * 40) * this.wob[i] * 5 : 0; return { y: q[1], d: () => this.cup(c, q[0] + w, q[1], COLORS[this.colors[foe]]) }; }); this.wob = this.wob.map((v) => Math.max(0, v - dt));
+    if (an) items.push({ y: an.hit && an.l.hit < 0 ? 0 : an.t > FLY ? Math.min(an.l.y, an.l.y2) - 2 : an.l.y + 1, d: () => this.flight(c, an) });
     items.sort((a, b) => b.y - a.y).forEach((q) => q.d());
     if (!an && this.turn >= 0) { // wartende Bälle vorn
       for (let i = 0; i < this.balls; i++) { const x = 180 + (i ? 52 : 0), y = 505; c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.ellipse(x, y + 13, 15, 5, 0, 0, 7); c.fill(); orb(c, x, y, i ? 11 : 15, '#f7f3ea'); }
@@ -47,10 +48,15 @@ export default class {
     if (this.txt && (this.txt.t += dt) < 0.9) { const q = this.txt; c.globalAlpha = Math.min(1, 2 - q.t * 2.2); c.font = '800 34px Bricolage, sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 8; c.strokeStyle = '#2a1f3d'; c.fillStyle = '#ffd23f'; c.strokeText(q.s, q.x, q.y - q.t * 30); c.fillText(q.s, q.x, q.y - q.t * 30); c.globalAlpha = 1; }
   }
   flight(c, { t, l }) {
-    const u = Math.min(1, t / FLY), [ex, ey, k] = P(l.x, l.y), top = l.hit >= 0 || l.rim >= 0 ? 34 * k : 0;
-    let x = 180 + (ex - 180) * u, y = 505 + (ey - top - 505) * u - Math.sin(u * Math.PI) * 150, r = 15 - 7 * u;
-    if (u >= 1) { const v = Math.min(1, (t - FLY) / 0.6); if (l.hit >= 0) return; const s = l.x >= 0 ? 1 : -1; x += s * v * 90; y += v * 70 - Math.abs(Math.sin(v * Math.PI * 2)) * 40 * (1 - v); c.globalAlpha = Math.max(0, 1 - v); } else { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, 505 + (ey - 505) * u, r, r * 0.4, 0, 0, 7); c.fill(); }
-    orb(c, x, y, r, '#f7f3ea'); c.globalAlpha = 1;
+    const [ex, ey, k] = P(l.x, l.y), top = l.table ? 0 : 34 * k, [fx2, fy2, k2] = P(l.x2, Math.min(228, l.y2)), top2 = l.hit >= 0 ? 34 * k2 : 0, u = t / FLY;
+    let x, y, r = 15 - 7 * Math.min(1, u), g;
+    if (u < 1) { x = 180 + (ex - 180) * u; y = 505 + (ey - top - 505) * u - Math.sin(u * Math.PI) * 150; g = 505 + (ey - 505) * u; }
+    else if (l.hop && t < FLY + HOP) { const v = (t - FLY) / HOP; x = ex + (fx2 - ex) * v; y = ey - top + (fy2 - top2 - ey + top) * v - Math.sin(v * Math.PI) * (l.table ? 62 : 34); g = ey + (fy2 - ey) * v; }
+    else {
+      const v = Math.min(1, (t - FLY - (l.hop ? HOP : 0)) / 0.55); if (l.hit >= 0) return;
+      const s = l.x >= 0 ? 1 : -1, [bx, by] = l.hop ? [fx2, fy2] : [ex, ey]; x = bx + s * v * 95; y = by + v * 70 - Math.abs(Math.sin(v * Math.PI * 2)) * 40 * (1 - v); g = by + v * 74; c.globalAlpha = Math.max(0, 1 - v * v);
+    }
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, g + 2, r, r * 0.4, 0, 0, 7); c.fill(); orb(c, x, y, r, '#f7f3ea'); c.globalAlpha = 1;
   }
   cup(c, x, y, col) {
     const [sx, sy, k] = P(x, y), r = CUP_R * k * 1.02, h = 40 * k;

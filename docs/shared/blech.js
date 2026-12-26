@@ -64,8 +64,8 @@ export function stepFight(w) {
     if (!b.up) return;
     b.x += b.vx * DT; b.y += b.vy * DT;
     if (b.air > 0) { moving = true; if (--b.air === 0) { b.vx *= 0.15; b.vy *= 0.15; const dx = b.x - CX, dy = b.y - CY; if (dx * dx + dy * dy < w.r * w.r) boom(w, b.x, b.y, 24, 30, 240, i, i); } return; }
-    const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
-    if (v > 0) { const q = v - (240 + v * 1.4) * DT; if (q <= 0) { b.vx = 0; b.vy = 0; } else { b.vx *= q / v; b.vy *= q / v; moving = true; } }
+    const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy);  // auf dem Sandrand rutscht man weiter
+    if (v > 0) { const ex = b.x - CX, ey = b.y - CY, edge = w.r - 14, q = v - (ex * ex + ey * ey > edge * edge ? 120 + v * 0.8 : 240 + v * 1.4) * DT; if (q <= 0) { b.vx = 0; b.vy = 0; } else { b.vx *= q / v; b.vy *= q / v; moving = true; } }
   });
   const bump = (a, b, q, ma, mb) => { // ma/mb = 0 heißt unbeweglich
     const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
@@ -100,7 +100,7 @@ export function botAct(st, i, rnd = Math.random) {
   if (!foes.length) return null;
   const rr = st.turn >= 2 ? st.r - 13 : st.r;
   if (cd > rr - 34 && rnd() < 0.8) return vec(3, cx + (rnd() - 0.5) * 60, cy + (rnd() - 0.5) * 60, Math.min(1, (cd - rr * 0.35) / BOTS[me.k].jump));
-  const f = foes.sort((a, b) => (a.x - me.x) ** 2 + (a.y - me.y) ** 2 - (b.x - me.x) ** 2 - (b.y - me.y) ** 2)[0], dx = f.x - me.x + (rnd() - 0.5) * 34, dy = f.y - me.y + (rnd() - 0.5) * 34, d = Math.sqrt(dx * dx + dy * dy), q = rnd();
+  const f = foes.sort((a, b) => (a.x - me.x) ** 2 + (a.y - me.y) ** 2 - (b.x - me.x) ** 2 - (b.y - me.y) ** 2)[0], dx = f.x - me.x + (rnd() - 0.5) * 24, dy = f.y - me.y + (rnd() - 0.5) * 24, d = Math.sqrt(dx * dx + dy * dy), q = rnd();
   if (q < 0.45) return vec(0, dx, dy, 1);
   if (q < 0.78) return vec(1, dx, dy, Math.min(1, d / BOMB));
   if (q < 0.88) return { a: 2, x: 0, y: 0 };

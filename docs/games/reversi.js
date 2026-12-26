@@ -1,4 +1,4 @@
-import { moves, count, flips } from '../shared/reversi.js';
+import { moves, count, flips, put } from '../shared/reversi.js';
 import { Stage, drawCap, fx, rr, lin, planks, grain, Sparks, COLORS } from '../ui.js';
 const S = 41, X0 = 16, Y0 = 16;
 export default class {
@@ -15,7 +15,8 @@ export default class {
       this.down = null; this.hov = -1; const i = hit(p);
       if (this.turn !== this.seat || this.sent) return;
       if (i < 0) { fx('oops', 0.13); this.status('Dort schließt du nichts ein. Tipp auf einen hellen Punkt.'); return; }
-      this.sent = true; setTimeout(() => { this.sent = false; }, 1500); this.send({ k: 'put', i });
+      this.sent = true; clearTimeout(this.gt); this.gt = setTimeout(() => { this.sent = false; if (this.guess) { this.board = this.guess.old; this.guess = null; this.setScores(count(this.board)); } }, 4000); this.send({ k: 'put', i });
+      const old = this.board; this.board = [...old]; this.guess = { i, old }; const f = put(this.board, this.seat, i); this.last = i; this.setScores(count(this.board)); this.turnAll({ i, p: this.seat, flips: f }, old); // sofort umdrehen, der Server bestätigt gleich
     };
   }
   apply(d) {
@@ -25,7 +26,10 @@ export default class {
   }
   on(d) {
     if (d.k !== 'put') return;
-    this.sent = false; const old = this.board; this.anim = {}; this.apply(d); fx('drop');
+    this.sent = false; const g = this.guess, own = g && d.p === this.seat && d.i === g.i, old = g ? g.old : this.board; this.guess = null; this.apply(d); if (!own) this.turnAll(d, old);
+  }
+  turnAll(d, old) {
+    this.anim = {}; fx('drop');
     const [x0, y0] = [d.i % 8, Math.floor(d.i / 8)];
     for (const i of d.flips) this.anim[i] = { t: -0.12 - 0.07 * Math.max(Math.abs((i % 8) - x0), Math.abs(Math.floor(i / 8) - y0)), from: old[i] };
     this.anim[d.i] = { t: 0, from: -1 };
@@ -55,5 +59,5 @@ export default class {
       c.strokeStyle = COLORS[this.colors[this.seat]]; c.lineWidth = 3.5; for (const i of flips(this.board, this.seat, this.hov)) { c.beginPath(); c.arc(...at(i), 19, 0, 7); c.stroke(); } }
     this.sp.draw(c, dt);
   }
-  destroy() { this.stage.destroy(); }
+  destroy() { clearTimeout(this.gt); this.stage.destroy(); }
 }

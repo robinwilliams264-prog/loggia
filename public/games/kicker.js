@@ -1,11 +1,11 @@
 import { KW, KH, GOAL_W, DR, BR, MAX_V, DT, FORMS, newShot, stepShot } from '../shared/kicker.js';
-import { Pull, Stage, COLORS, drawCap, fx, rr, h, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
+import { Pull, Roller, PENTA, rolling, Stage, COLORS, drawCap, fx, rr, h, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
 const PX = 12, PY = 48, PULL = 140;
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.stage = new Stage(x.box, KW + PX * 2, KH + PY * 2);
-    this.t = 0; this.sp = new Sparks(); this.queue = []; this.roll = 0; this.flash = 0; this.shake = 0;
+    this.t = 0; this.sp = new Sparks(); this.queue = []; this.sk = [new Roller(PENTA), new Roller(PENTA.map(([a, b, c]) => [b, c, a]))]; this.flash = 0; this.shake = 0;
     this.fw = 0; this.forms = snap.forms; this.view = snap.pos; this.apply(snap); this.fresh = true;
     // Jeder sieht das eigene Tor unten
     this.pt = (e) => this.seat ? [KW - (e.x - PX), KH - (e.y - PY)] : [e.x - PX, e.y - PY];
@@ -55,7 +55,7 @@ export default class {
     const d = this.queue.shift(); if (!d) return;
     if (d.k === 'skip') { this.apply(d); fx('oops', 0.4); this.next(); return; }
     if (this.fresh) { this.fresh = false; this.menu(); }
-    this.sel = null; this.cur = d; this.sim = newShot(d.from, d.i, d.vx, d.vy, d.opt); this.ball2 = null; this.glued = false; this.acc = 0; this.hold = 0; this.setTimer(0); this.status('');
+    this.sel = null; this.cur = d; this.sim = newShot(d.from, d.i, d.vx, d.vy, d.opt); this.prev = null; this.posted = false; this.ball2 = null; this.glued = false; this.acc = 0; this.hold = 0; this.setTimer(0); this.status('');
     const f = Math.hypot(d.vx, d.vy) / MAX_V; fx(f > 0.85 ? 'power' : 'shot', f);
   }
   run(dt) {
@@ -63,13 +63,16 @@ export default class {
     if (this.hold > 0) { if ((this.hold -= dt) <= 0) this.finishShot(); return; }
     const s = this.sim; this.acc += dt * (this.queue.length ? 3 : 1); // Rückstand zügig aufholen
     while (this.acc >= DT && !s.over) {
-      this.acc -= DT; stepShot(s);
+      this.acc -= DT; this.prev = s.o.map((a) => [a.x, a.y]); stepShot(s);
+      if (s.post > 20) { fx('post', s.post / 500); this.shake = 0.08; if (s.post > 90 && !this.posted) { this.posted = true; this.txt = { t: 0, s: 'Pfosten!' }; } }
       if (s.hit > 25) { fx('clack', s.hit / 800); this.sp.add(s.hx, s.hy, s.hit > 350 ? 8 : 3, ['#fff', '#ffe2a0'], 90, { r: 2, life: 0.35, g: 0 }); if (s.hit > 600) this.shake = 0.12; }
       if (s.wall > 30) fx('wall', s.wall / 700);
     }
-    this.view = s.o.map((a) => [a.x, a.y]);
+    const f = s.over || !this.prev ? 1 : this.acc / DT, old = this.view; // weich zwischen zwei Rechenschritten
+    this.view = s.o.map((a, i) => (this.prev ? [this.prev[i][0] + (a.x - this.prev[i][0]) * f, this.prev[i][1] + (a.y - this.prev[i][1]) * f] : [a.x, a.y]));
     if (s.stuck && !this.glued) { this.glued = true; const q = s.o[s.stuck.d]; fx('sink'); this.sp.add(q.x, q.y, 20, ['#ff9ccb', '#fff', '#ffd23f'], 110, { g: 0 }); this.txt = { t: 0, s: 'Pass!' }; }
-    const b = s.o[10]; this.roll += Math.hypot(b.vx, b.vy) * dt / BR;
+    for (let i = 10; i < s.o.length; i++) this.sk[i - 10].roll((this.view[i][0] - old[i][0]) * (this.seat ? -1 : 1), (this.view[i][1] - old[i][1]) * (this.seat ? -1 : 1), BR);
+    rolling(Math.max(...s.o.map((a) => Math.hypot(a.vx, a.vy))) / 1300, 520);
     if (!s.over || this.cur.guess) return;
     if (s.goal < 0) { this.finishShot(); return; }
     const g = this.cur.goal, me = g === this.seat;
@@ -112,14 +115,12 @@ export default class {
     for (let n = 0; n < 200 && !s.over && !s.stuck; n++) {
       stepShot(s);
       if (!hit) { own(a.x, a.y); if (s.hit > 0) { hit = n + 1; c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 2; c.beginPath(); c.arc(a.x, a.y, DR, 0, 7); c.stroke(); } }
-      if (hit) { if (n - hit > 34) break; s.o.forEach((o, i) => { if (o.ball && (o.vx || o.vy)) bl[i](o.x, o.y); }); }
+      if (hit) { if (n - hit > 20) break; s.o.forEach((o, i) => { if (o.ball && (o.vx || o.vy)) bl[i](o.x, o.y); }); }
     }
     if (s.stuck) { const m = s.o[s.stuck.d]; c.strokeStyle = '#ff9ccb'; c.lineWidth = 4; c.setLineDash([7, 5]); c.beginPath(); c.arc(m.x, m.y, DR + 7, 0, 7); c.stroke(); c.setLineDash([]); }
   }
   ball(c, i) {
-    orb(c, 0, 0, BR, i > 10 ? '#ffb54a' : '#eef0f4'); c.save(); c.beginPath(); c.arc(0, 0, BR - 0.5, 0, 7); c.clip(); c.fillStyle = '#2a1f3d';
-    for (let k = 0; k < 6; k++) { const w = k * 1.257 + this.roll * 0.35, r = k ? BR * 0.95 : 0; c.beginPath(); for (let q = 0; q < 5; q++) c.lineTo(Math.cos(w) * r + Math.cos(q * 1.257 + w) * 3.7, Math.sin(w) * r + Math.sin(q * 1.257 + w) * 3.7); c.fill(); }
-    c.restore(); c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.ellipse(-3.5, -5, 3.4, 2, -0.6, 0, 7); c.fill();
+    orb(c, 0, 0, BR, i > 10 ? '#ffb54a' : '#eef0f4'); this.sk[i - 10].draw(c, 0, 0, BR, 0.33, '#2a1f3d'); c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.ellipse(-3.5, -5, 3.4, 2, -0.6, 0, 7); c.fill();
   }
   table(c) {
     const W = KW + PX * 2, H = KH + PY * 2, k = this.stage.k, L = (KW - GOAL_W) / 2;
@@ -137,11 +138,12 @@ export default class {
     }
     c.save(); c.beginPath(); c.rect(0, 0, KW, KH); c.clip(); c.fillStyle = lin(c, 0, 0, KW, KH, '#4fb56a', '#2c8350'); c.fillRect(0, 0, KW, KH);
     c.fillStyle = 'rgba(255,255,255,.08)'; for (let y = 0; y < KH; y += 108) c.fillRect(0, y, KW, 54); grain(c, 0, 0, KW, KH, 2200, 'rgba(255,255,255,.08)', 'rgba(0,45,20,.14)');
-    c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3; c.strokeRect(6, 6, KW - 12, KH - 12); c.beginPath(); c.moveTo(6, KH / 2); c.lineTo(KW - 6, KH / 2); c.stroke(); c.beginPath(); c.arc(KW / 2, KH / 2, 50, 0, 7); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 3; c.strokeRect(6, 6, KW - 12, KH - 12); c.beginPath(); c.moveTo(6, KH / 2); c.lineTo(KW - 6, KH / 2); c.stroke(); for (const [x, y, w] of [[6, 6, 0], [KW - 6, 6, 1.571], [KW - 6, KH - 6, 3.142], [6, KH - 6, 4.712]]) { c.beginPath(); c.arc(x, y, 14, w, w + 1.571); c.stroke(); } c.beginPath(); c.arc(KW / 2, KH / 2, 50, 0, 7); c.stroke();
     for (const s of [0, 1]) { c.strokeRect(KW / 2 - 100, s ? KH - 86 : 6, 200, 80); c.strokeRect(KW / 2 - 66, s ? KH - 40 : 6, 132, 34); c.beginPath(); c.arc(KW / 2, s ? KH - 86 : 86, 26, s ? Math.PI : 0, s ? Math.PI * 2 : Math.PI); c.stroke(); }
+    for (const [x, y] of [[0, 0], [KW, 0], [0, KH], [KW, KH]]) { const q = c.createRadialGradient(x, y, 5, x, y, 260); q.addColorStop(0, 'rgba(255,250,215,.26)'); q.addColorStop(1, 'rgba(255,250,215,0)'); c.fillStyle = q; c.fillRect(0, 0, KW, KH); } // Flutlicht
     c.fillStyle = '#fff'; c.beginPath(); c.arc(KW / 2, KH / 2, 4, 0, 7); c.fill();
     c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 16 * k; c.shadowOffsetY = 5 * k; c.strokeStyle = '#5c3416'; c.lineWidth = 4; for (const y of [-2, KH + 2]) { c.beginPath(); c.moveTo(-4, y); c.lineTo(L, y); c.moveTo(L + GOAL_W, y); c.lineTo(KW + 4, y); c.stroke(); } for (const x of [-2, KW + 2]) { c.beginPath(); c.moveTo(x, -4); c.lineTo(x, KH + 4); c.stroke(); } c.restore();
-    for (const [x, y] of [[L, 0], [L + GOAL_W, 0], [L, KH], [L + GOAL_W, KH]]) orb(c, x, y, 5, '#f4f6fa');
+    for (const [x, y] of [[L, 0], [L + GOAL_W, 0], [L, KH], [L + GOAL_W, KH]]) { c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.arc(x + 1.5, y + 3, 5.5, 0, 7); c.fill(); orb(c, x, y, 5.5, '#f4f6fa'); }
   }
   destroy() { clearTimeout(this.gt); this.stage.destroy(); }
 }

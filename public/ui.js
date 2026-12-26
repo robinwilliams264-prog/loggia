@@ -39,7 +39,19 @@ export function avatarSVG(color, fig, size = 36) {
 }
 export const cap = (color, text, size) => h('span', { class: 'capw', svg: capSVG(color, text, size) });
 const unit = capPoints(1), faces = new Map();
+// Jeder Korken wird einmal gemalt und dann nur noch kopiert: Das hält auch volle Bretter flüssig.
+const caps = new Map();
 export function drawCap(c, x, y, r, color, text = '', rot = 0) {
+  if (r <= 0) return;
+  const m = c.getTransform(), px = Math.min(640, Math.ceil(r * 2.12 * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) / 6) * 6), key = `${color}|${text}|${rot.toFixed(2)}|${px}`, R = r * 1.06;
+  let im = caps.get(key);
+  if (!im) {
+    if (caps.size > 300) caps.clear();
+    im = document.createElement('canvas'); im.width = im.height = px; const q = im.getContext('2d'); q.scale(px / 212, px / 212); paintCap(q, 106, 106, 100, color, text, rot); caps.set(key, im);
+  }
+  c.drawImage(im, x - R, y - R, R * 2, R * 2);
+}
+function paintCap(c, x, y, r, color, text, rot) {
   c.save(); c.translate(x, y); c.rotate(rot);
   c.beginPath(); unit.forEach(([a, b], i) => (i ? c.lineTo(a * r, b * r) : c.moveTo(a * r, b * r))); c.closePath();
   c.rotate(-rot); // Licht kommt immer von links oben
@@ -94,6 +106,14 @@ function hiss(f, len, vol) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
   s.connect(b).connect(g).connect(out); s.start(t); s.stop(t + len);
 }
+// Rollen: ein leises Dauergeräusch, das mit dem Tempo lauter wird. Einmal pro Bild aufrufen, danach verklingt es von selbst.
+let rg, rf;
+export function rolling(v, f = 420) {
+  if (!prefs.sound || ac?.state !== 'running' || v < 0.02) return;
+  if (!rg) { const s = ac.createBufferSource(); s.buffer = noise; s.loop = true; rf = ac.createBiquadFilter(); rf.type = 'bandpass'; rf.Q.value = 0.9; rg = ac.createGain(); rg.gain.value = 0; s.connect(rf).connect(rg).connect(out); s.start(); }
+  const t = ac.currentTime; rf.frequency.setTargetAtTime(f * (0.7 + 0.8 * Math.min(1, v)), t, 0.03);
+  rg.gain.cancelScheduledValues(t); rg.gain.setTargetAtTime(0.16 * Math.min(1, v), t, 0.025); rg.gain.setTargetAtTime(0, t + 0.09, 0.05);
+}
 // Vibration mit Rang: Ein leichter Klacks schneidet das kräftige Muster eines Tors nicht ab.
 let bzEnd = 0, bzLvl = 0, iosTap = null;
 export function buzz(pat, lvl = 1) {
@@ -124,6 +144,11 @@ const SFX = {
   bounce: [() => { tone(330, 0.05, 0.08, 'triangle', 220); }, 7, 0],
   sink: [() => { tone(420, 0.09, 0.2, 'sine', 260); tone(620, 0.16, 0.16, 'sine', 640, 0.09); }, [20, 40, 34], 3],
   splash: [() => hiss(700, 0.4, 0.4), [40, 30, 60], 3],
+  lip: [(v) => { tone(near(880), 0.04, 0.16, 'triangle', 620); tone(near(700), 0.05, 0.12, 'triangle', 500, 0.05); hiss(2400, 0.03, 0.14 * v); }, [9, 22, 13], 2], // Lochkante
+  rattle: [() => [0, 0.05, 0.11].forEach((a, i) => tone(near(520 - i * 70), 0.04, 0.13, 'triangle', 380, a)), [8, 26, 11, 30, 16], 2], // kullert im Loch
+  post: [(v) => { tone(near(1240), 0.28, 0.1 + 0.18 * v, 'triangle', 1180); tone(near(2110), 0.16, 0.1 * v, 'sine', 2050); hiss(3000, 0.03, 0.3 * v); }, (v) => [Math.round(14 + 26 * v), 30, 12], 3], // Pfosten
+  pin: [(v) => { hiss(near(1900), 0.05, 0.3 * v); tone(near(880), 0.06, 0.16 * v, 'triangle', 420); }, (v) => Math.round(6 + 16 * v), 1],
+  grit: [() => hiss(3600, 0.02, 0.05), 6, 0], // Sand unter dem Ball
   roll: [() => hiss(260, 0.4, 0.5), 25, 1],
   crash: [(v) => { hiss(near(1300), 0.12 + 0.2 * v, 0.6 * v); tone(near(260), 0.12, 0.2 * v, 'square', 90); tone(90, 0.16, 0.35 * v, 'sine', 45); }, (v) => Math.round(14 + 50 * v), 2],
   goal: [() => [392, 494, 587].forEach((f, i) => tone(f, 0.18, 0.18, 'triangle', f, i * 0.09)), [40, 40, 90], 4],
@@ -145,7 +170,7 @@ export function fx(name, v = 1) {
 // ---------- Leinwand ----------
 export class Stage {
   constructor(box, W, H) {
-    this.W = W; this.H = H; this.box = box;
+    this.W = W; this.H = H; this.box = box; this.q = 3; this.slow = 0; this.ls = [];
     this.cv = h('canvas', { class: 'stage' });
     box.append(this.cv);
     this.c = this.cv.getContext('2d');
@@ -161,21 +186,26 @@ export class Stage {
     });
   }
   fit() {
-    const b = this.box.getBoundingClientRect(), k = Math.min(b.width / this.W, b.height / this.H) || 1, d = Math.min(3, devicePixelRatio || 1);
+    const b = this.box.getBoundingClientRect(), k = Math.min(b.width / this.W, b.height / this.H) || 1, d = Math.min(this.q, devicePixelRatio || 1);
     this.cv.style.width = this.W * k + 'px'; this.cv.style.height = this.H * k + 'px';
     this.cv.width = Math.round(this.W * k * d); this.cv.height = Math.round(this.H * k * d);
     this.k = this.cv.width / this.W;
   }
   // Unbewegtes einmal malen und wiederverwenden: Texturen und Schatten kosten so keine Bildrate.
-  layer(key, draw) {
-    const id = key + '|' + this.cv.width;
-    if (this.lid !== id) {
-      this.lid = id; this.lc ||= document.createElement('canvas'); this.lc.width = this.cv.width; this.lc.height = this.cv.height;
-      const c = this.lc.getContext('2d'); c.setTransform(this.k, 0, 0, this.k, 0, 0); draw(c);
+  layer(key, draw, slot = 0) {
+    const id = key + '|' + this.cv.width, l = this.ls[slot] ||= { cv: document.createElement('canvas') };
+    if (l.id !== id) {
+      l.id = id; l.cv.width = this.cv.width; l.cv.height = this.cv.height;
+      const c = l.cv.getContext('2d'); c.setTransform(this.k, 0, 0, this.k, 0, 0); draw(c);
     }
-    this.c.drawImage(this.lc, 0, 0, this.W, this.H);
+    this.c.drawImage(l.cv, 0, 0, this.W, this.H);
   }
-  begin() { this.c.setTransform(this.k, 0, 0, this.k, 0, 0); this.c.clearRect(0, 0, this.W, this.H); return this.c; }
+  // Schafft ein Handy die Bildrate nicht, wird etwas gröber gemalt statt zu ruckeln.
+  begin() {
+    const t = performance.now(), dt = t - (this.at || t); this.at = t;
+    if (dt > 0 && dt < 200) this.slow = Math.max(0, this.slow + (dt > 22 ? 1 : -0.7));
+    if (this.slow > 45 && this.k * this.W > 1.3 * this.box.clientWidth) { this.slow = -90; this.q = Math.max(1.25, Math.min(this.q, devicePixelRatio || 1) - 0.6); this.fit(); }
+    this.c.setTransform(this.k, 0, 0, this.k, 0, 0); this.c.clearRect(0, 0, this.W, this.H); return this.c; }
   destroy() { this.ro.disconnect(); this.cv.remove(); }
 }
 // Ziehen und zielen: glättet Zittern, rastet spürbar ein und hält das Ziel fest, wenn der Finger beim Abheben wegrutscht.
@@ -263,6 +293,18 @@ export function grain(c, x, y, w, hh, n, light, dark, size = 1.6) {
 export function planks(c, x, y, w, hh, step, a, b) {
   for (let i = 0; i * step < w; i++) { c.fillStyle = lin(c, x + i * step, 0, x + (i + 1) * step, 0, i % 2 ? a : b, tint(i % 2 ? a : b, 0.08), tint(i % 2 ? a : b, -0.1)); c.fillRect(x + i * step, y, Math.min(step, w - i * step), hh); }
 }
+// Rollende Kugel: Punkte auf der Oberfläche drehen sich mit dem zurückgelegten Weg mit.
+export class Roller {
+  constructor(pts) { this.p = pts.map((q) => { const l = Math.hypot(...q); return q.map((v) => v / l); }); }
+  roll(dx, dy, r) {
+    const l = Math.hypot(dx, dy); if (l < 0.01 || l > 60) return; const w = l / r, a = -dy / l, b = dx / l, C = Math.cos(w), S = Math.sin(w);
+    for (const p of this.p) { const [x, y, z] = p, d = (a * x + b * y) * (1 - C); p[0] = x * C + b * z * S + a * d; p[1] = y * C - a * z * S + b * d; p[2] = z * C + (a * y - b * x) * S; }
+  }
+  // Flecken der Größe s (Anteil am Radius), am Rand perspektivisch gestaucht
+  draw(c, x, y, r, s, col) { c.fillStyle = col; for (const [a, b, z] of this.p) if (z > 0.08) { c.beginPath(); c.ellipse(x + a * r * 0.97, y + b * r * 0.97, r * s * z, r * s, Math.atan2(b, a), 0, 7); c.fill(); } }
+}
+export const DIMPLES = Array.from({ length: 26 }, (_, i) => { const z = 1 - (2 * i + 1) / 26, q = Math.sqrt(1 - z * z), w = i * 2.39996; return [q * Math.cos(w), q * Math.sin(w), z]; });
+export const PENTA = [-1, 1].flatMap((a) => [-1.618, 1.618].flatMap((b) => [[0, a, b], [a, b, 0], [b, 0, a]]));
 export class Sparks {
   constructor() { this.a = []; }
   add(x, y, n, cols, v = 120, o = {}) { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; for (let i = 0; i < n && this.a.length < 160; i++) { const w = Math.random() * 6.283, s = v * (0.3 + Math.random()); this.a.push({ x, y, vx: Math.cos(w) * s, vy: Math.sin(w) * s - (o.up || 0), t: 0, l: (o.life || 0.6) * (0.6 + Math.random() * 0.8), r: (o.r || 3) * (0.5 + Math.random()), c: cols[i % cols.length], g: o.g ?? 200 }); } }

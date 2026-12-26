@@ -60,7 +60,7 @@ export default class {
   frame(dt) {
     const c = this.stage.begin(); this.t += dt; this.shake = Math.max(0, (this.shake || 0) - dt);
     if (this.w) this.run(dt);
-    const w = this.w, r = w ? w.r : this.st.r, bots = w ? w.b : this.st.b, rocks = w ? w.rocks : this.st.rocks, key = `insel${Math.round(r)}-${rocks.length}-${rocks[0]?.[0] ?? 0}`;
+    const w = this.w, r = w ? w.r : this.st.r, f = w && !w.over ? (this.acc / DT - 1) * DT : 0, bots = w ? w.b.map((b) => (f && b.up ? { ...b, x: b.x + b.vx * f, y: b.y + b.vy * f } : b)) : this.st.b, rocks = w ? w.rocks : this.st.rocks, key = `insel${Math.round(r)}-${rocks.length}-${rocks[0]?.[0] ?? 0}`;
     c.save(); if (this.shake) c.translate((Math.random() - 0.5) * 22 * this.shake, (Math.random() - 0.5) * 22 * this.shake);
     this.stage.layer(key, (q) => this.island(q, r, rocks));
     c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 2; for (let q = 0; q < 2; q++) { const f = (this.t * 0.35 + q / 2) % 1; c.globalAlpha = 0.6 * (1 - f); c.beginPath(); c.arc(CX, CY + 7, r + 8 + f * 22, 0, 7); c.stroke(); } c.globalAlpha = 1;
@@ -68,11 +68,12 @@ export default class {
     if (!w && this.free()) this.aim(c, bots[this.seat]);
     [...bots.keys()].sort((a, b) => bots[a].y - bots[b].y).forEach((i) => {
       const b = bots[i], f = this.fall[i];
-      if (b.up) this.bot(c, b, i, 1, b.air > 0 ? Math.sin((1 - b.air / 36) * Math.PI) * 46 : 0, b.shield);
+      if (b.up) this.bot(c, b, i, 1, b.air > 0 ? Math.sin((1 - (b.air - f / DT) / 36) * Math.PI) * 46 : 0, b.shield);
       else if (f && (f.t += dt) < 0.8) { c.save(); c.globalAlpha = 1 - f.t / 0.8; this.bot(c, { ...b, x: f.x, y: f.y, hp: 0 }, i, 1 - f.t * 0.8, 0); c.restore(); }
     });
-    for (const s of w?.shots || []) {
-      if (s.a === 0) { c.save(); c.translate(s.x, s.y); c.rotate(Math.atan2(s.vy, s.vx)); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-9, 5, 18, 5); c.fillStyle = '#ffb347'; c.beginPath(); c.moveTo(-9, -4); c.lineTo(-20 - Math.random() * 9, 0); c.lineTo(-9, 4); c.fill(); c.fillStyle = lin(c, 0, -5, 0, 5, '#fff', '#c9c4d6'); rr(c, -9, -4.5, 15, 9, 3); c.fill(); c.fillStyle = '#e2492f'; c.beginPath(); c.moveTo(5, -5); c.lineTo(13, 0); c.lineTo(5, 5); c.fill(); c.restore(); this.sp.add(s.x, s.y, 1, ['rgba(255,255,255,.7)'], 12, { r: 3.5, g: 0, life: 0.5 }); } else { const u = s.n / 54, z = Math.sin(u * Math.PI) * 90; c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.ellipse(s.x, s.y, 9, 5, 0, 0, 7); c.fill(); orb(c, s.x, s.y - z, 9 + z * 0.04, '#2a1f3d'); orb(c, s.x + 5, s.y - z - 9, 3, '#ffb347'); }
+    for (const o of w?.shots || []) {
+      const s = { ...o, x: o.x + o.vx * f, y: o.y + o.vy * f };
+      if (s.a === 0) { c.save(); c.translate(s.x, s.y); c.rotate(Math.atan2(s.vy, s.vx)); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-9, 5, 18, 5); c.fillStyle = '#ffb347'; c.beginPath(); c.moveTo(-9, -4); c.lineTo(-20 - Math.random() * 9, 0); c.lineTo(-9, 4); c.fill(); c.fillStyle = lin(c, 0, -5, 0, 5, '#fff', '#c9c4d6'); rr(c, -9, -4.5, 15, 9, 3); c.fill(); c.fillStyle = '#e2492f'; c.beginPath(); c.moveTo(5, -5); c.lineTo(13, 0); c.lineTo(5, 5); c.fill(); c.restore(); this.sp.add(s.x, s.y, 1, ['rgba(255,255,255,.7)'], 12, { r: 3.5, g: 0, life: 0.5 }); } else { const u = Math.max(0, s.n + f / DT) / 54, z = Math.sin(u * Math.PI) * 90; c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.ellipse(s.x, s.y, 9, 5, 0, 0, 7); c.fill(); orb(c, s.x, s.y - z, 9 + z * 0.04, '#2a1f3d'); orb(c, s.x + 5, s.y - z - 9, 3, '#ffb347'); }
     }
     for (const q of this.rings) { q.t += dt; const u = q.t / 0.4; if (u < 1) { c.strokeStyle = `rgba(255,240,200,${1 - u})`; c.lineWidth = 8 * (1 - u) + 1; c.beginPath(); c.arc(q.x, q.y, q.r * (0.3 + 0.8 * u), 0, 7); c.stroke(); } } this.rings = this.rings.filter((q) => q.t < 0.4);
     this.sp.draw(c, dt);

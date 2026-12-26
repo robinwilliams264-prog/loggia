@@ -27,7 +27,7 @@ export class Vier {
     if (!keep) this.turn = 1 - this.turn;
     clearTimeout(this.timer); clearTimeout(this.botTimer);
     this.arm(this.m.secs * 1000);
-    if (this.turn === this.bot) this.botTimer = setTimeout(() => this.play(this.bot, botMove(this.board, this.m, this.bot)), 900);
+    if (this.turn === this.bot) this.botTimer = setTimeout(() => this.play(this.bot, botMove(this.board, this.m, this.bot, this.m.cols > 7 ? 4 : 5)), 900);
   }
   arm(ms) {
     this.deadline = Date.now() + ms;
@@ -291,7 +291,7 @@ export class Rampe extends Lanes {
     const bon = R.bonuses(this.seed, x.mi, x.pts.length), l = R.land({ a, p }, bon);
     if (l.slot >= 0) x.mi[l.slot]++;
     x.pts.push(l.pts); x.total += l.pts; x.done = x.pts.length >= this.balls;
-    return { roll: { a, p, bon, pts: l.pts }, ms: R.THROW_MS };
+    return { roll: { a, p, bon, pts: l.pts }, ms: R.throwMs(l) };
   }
   one({ pts, total, done, out, mi }) { return { pts, total, done, out, mi }; }
   snap() { return { ...super.snap(), seed: this.seed }; }
@@ -405,7 +405,7 @@ export class Becher extends Duel {
   input(p, d) { if (d.k === 'toss' && this.ok(p) && C.validToss(d)) this.throw(p, { a: d.a, p: d.p }); }
   throw(p, d) {
     if (this.over || this.paused || p !== this.turn) return;
-    const from = this.cups[1 - p], l = C.toss(from, d), ms = (C.FLY + 0.65) * 1000;
+    const from = this.cups[1 - p], l = C.toss(from, d), { ms } = l;
     if (l.hit >= 0) { this.cups[1 - p] = from.filter((_, i) => i !== l.hit); this.hits++; }
     if (!this.cups[1 - p].length) this.close({ winners: [p], scores: this.score(), reason: 'alle Becher getroffen' }, ms + 500); else this.after(ms);
     this.emit({ k: 'toss', p, d, from, ...this.state() });

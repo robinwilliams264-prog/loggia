@@ -1,5 +1,5 @@
 import { LW, FOUL, BR, BOWL_MODES, newRoll, stepRoll, scoreCard } from '../shared/bowling.js';
-import { Stage, COLORS, fx, swipe, flick, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
+import { Roller, rolling, Stage, COLORS, fx, swipe, flick, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
 const P = (x, y) => { const t = (y + 70) / 710, k = 0.8 + 0.72 * t * t * 0.55 + 0.72 * t * 0.45; return [180 + (x - LW / 2) * k, 150 + t * 370, k]; };
 // So steil, dass die Kugel am Schirm genau der Wischrichtung folgt
 const AIM = (P(0, 150)[1] - P(0, FOUL)[1]) / (150 - FOUL) / P(0, 150)[2];
@@ -7,16 +7,16 @@ export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.frames = BOWL_MODES[x.mode].frames; this.stage = new Stage(x.box, 360, 580);
-    this.p = snap.p; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.seat].standing;
+    this.p = snap.p; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.seat].standing; this.ro = new Roller([[-0.16, 0.2, 1], [0.16, 0.2, 1], [0, -0.16, 1]]); this.ro2 = new Roller(Array.from({ length: 9 }, (_, i) => [Math.cos(i * 2.4), Math.sin(i * 2.4) * 0.8, Math.cos(i * 1.7)]));
     const lim = (v, m) => Math.max(-m, Math.min(m, v));
     this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done,
       move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / P(0, FOUL)[2])); const n = Math.round(this.x / 10); if (n !== this.nx) { this.nx = n; fx('tick', 0.3); } }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
       go: ({ slope, speed, curve }) => {
         const v = Math.round(430 + 460 * flick(speed)); this.x = Math.round(this.x);
-        const d = { x: this.x, a: Math.round(lim(slope * AIM * v, 160)), v, s: Math.round(lim(curve * 5, 3)) };
+        const d = { x: this.x, a: Math.round(lim(slope * AIM * v, 160)), v, s: Math.round(lim(curve * 50, 30)) };
         this.send({ k: 'roll', ...d }); this.start(d); // sofort losrollen, der Server zählt gleich mit
         clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 6000); } });
-    this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann nach vorn wischen. Bogen gibt Drall.');
+    this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann wischen. Bogen gibt Drall. Volle Kraft ist nicht am besten!');
   }
   show() { this.setScores(this.p.map((q) => q.total)); }
   on(d) {
@@ -26,12 +26,13 @@ export default class {
     if (!this.anim) this.start(d.d);
     this.anim.d = d;
   }
-  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.7 }; fx('roll'); }
+  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.7 }; this.at = null; fx('roll'); fx('clack', 0.3); }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     if (an) {
       an.acc += dt * 240;
-      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 25) fx('crash', an.w.hit / 800); if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
+      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 220) fx('crash', an.w.hit / 800); else if (an.w.hit > 14) fx('pin', an.w.hit / 220); for (const p of an.w.pins) { if (p.wob === 1) { p.wob = 0.99; p.wt = 0; if (p.up) fx('pin', 0.3); } if (p.fly > 0 && !p.ht) p.ht = 0.001; } if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
+      if (!an.w.over && !an.w.gutter && an.w.ball.y > -60) rolling(0.35 + 0.65 * (FOUL - an.w.ball.y) / FOUL, 210); else if (an.w.gutter && !an.w.over) rolling(0.8, 130);
       if (an.w.over && (an.hold -= dt) <= 0 && an.d) {
         const { d } = an; this.p[this.seat] = d.s; this.st = d.s.standing; this.anim = null; this.show();
         const sp = d.d.down < 10 && d.d.before.filter(Boolean).length < 10 && d.d.before.filter(Boolean).length === d.d.down;
@@ -45,10 +46,10 @@ export default class {
     for (let i = 0; i < 12; i++) { const on = Math.floor(this.t * 4 + i) % 4 === 0; for (const sd of [-1, 1]) { const [x, y, k] = P(sd < 0 ? -34 : LW + 34, -40 + i * 60); c.fillStyle = on ? '#ffe9a8' : '#e76ba2'; c.globalAlpha = on ? 1 : 0.55; c.beginPath(); c.arc(x, y, 3 * k, 0, 7); c.fill(); } } c.globalAlpha = 1;
 
     const items = [], w = an?.w;
-    if (w) { w.pins.forEach((p, i) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, p.up) }); }); items.push({ y: w.ball.y, d: () => this.ball(c, w.ball.x, w.ball.y, w.n / 14) }); }
-    else { newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true) }); }); if (!this.p[this.seat].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL, 0) }); }
+    if (w) { w.pins.forEach((p, i) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, p.up) }); }); const f = w.over ? 0 : an.acc / 240, bx = w.ball.x + w.ball.vx * f, by = w.ball.y + w.ball.vy * f, q = this.at || [bx, by]; this.ro.roll(bx - q[0], by - q[1], BR); this.ro2.roll(bx - q[0], by - q[1], BR); this.at = [bx, by]; for (const p of w.pins) { if (p.wt !== undefined) p.wt += dt; if (p.ht) p.ht += dt; } items.push({ y: by, d: () => this.ball(c, bx, by) }); }
+    else { newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true) }); }); if (!this.p[this.seat].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL) }); this.lx ??= this.x; this.ro.roll(this.x - this.lx, 0, BR); this.ro2.roll(this.x - this.lx, 0, BR); this.lx = this.x; }
     items.sort((a, b) => a.y - b.y).forEach((i) => i.d());
-    this.front(c);
+    this.stage.layer('blende', (q) => this.front(q), 1);
     if (!an && !this.wait && !this.p[this.seat].done) { // Pfeile laden zum Wischen ein
       if (!this.sw.on) for (let q = 0; q < 3; q++) { const [x, y] = P(this.x, FOUL - 60 - q * 34); c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - 11, y + 6); c.lineTo(x, y - 5); c.lineTo(x + 11, y + 6); c.stroke(); } c.globalAlpha = 1; }
     const am = this.sw.aim(); // Laufrichtung schon beim Wischen zeigen
@@ -79,20 +80,20 @@ export default class {
     drawCap(c, 84, 91, 12, 'gelb', 'L'); drawCap(c, 276, 91, 12, 'tomate', 'L');
   }
   pin(c, p, up) {
-    const [x, y, k] = P(p.x, p.y);
+    const [x, y0, k] = P(p.x, p.y), y = y0 - (p.ht && p.ht < 0.5 ? Math.sin(p.ht / 0.5 * Math.PI) * 34 * k : 0); // hart getroffene Pins fliegen
     c.fillStyle = 'rgba(0,0,0,.2)'; c.beginPath(); c.ellipse(x, y + 2, 11 * k, 5 * k, 0, 0, 7); c.fill();
     if (up) { c.save(); c.globalAlpha = 0.16; c.translate(x, y + 2); c.scale(k, -k * 0.7); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, -14, 8, 14, 0, 0, 7); c.fill(); c.restore(); }
     c.save(); c.translate(x, y);
-    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.2 + ((p.x * 7) % 5) / 10); p.lie = Math.min(1, (p.lie || 0) + 0.12); c.rotate(p.rot * p.lie); }
+    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.2 + ((p.x * 7) % 5) / 10); p.lie = Math.min(1, (p.lie || 0) + 0.12); c.rotate(p.rot * p.lie); } else if (p.wt < 1.1) c.rotate(Math.sin(p.wt * 26) * 0.2 * (1 - p.wt / 1.1));
     c.scale(k, k); c.fillStyle = lin(c, -10, 0, 10, 0, '#fff', '#f5f3f8', '#a59cb8'); c.beginPath(); c.moveTo(-5, 0); c.bezierCurveTo(-13, -14, -8, -22, -4.5, -28); c.bezierCurveTo(-8, -40, 8, -40, 4.5, -28); c.bezierCurveTo(8, -22, 13, -14, 5, 0); c.fill(); c.strokeStyle = '#c3b8d2'; c.lineWidth = 1; c.stroke();
     c.fillStyle = '#e2492f'; c.fillRect(-4.6, -28, 9.2, 3); c.restore();
   }
-  ball(c, bx, by, rot) {
+  ball(c, bx, by) {
     const [x, y, k] = P(bx, by), r = BR * k; if (by < -65) return;
+    c.save(); c.globalAlpha = 0.2; c.translate(x, y + r * 1.05); c.scale(1, -0.55); orb(c, 0, 0, r * 0.95, COLORS[this.colors[this.seat]]); c.restore(); // Spiegelung auf der Bahn
     c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + r * 0.35, r, r * 0.45, 0, 0, 7); c.fill();
-    const bc = COLORS[this.colors[this.seat]]; orb(c, x, y - r * 0.4, r, bc); c.save(); c.beginPath(); c.arc(x, y - r * 0.4, r, 0, 7); c.clip(); c.strokeStyle = tint(bc, 0.35); c.globalAlpha = 0.35; c.lineWidth = r * 0.22; for (let q = -1; q < 2; q++) { c.beginPath(); c.arc(x + Math.sin(rot + q) * r, y - r * 0.4 + Math.cos(rot) * r * 0.6, r * 0.8, 0, 7); c.stroke(); } c.restore();
+    const bc = COLORS[this.colors[this.seat]]; orb(c, x, y - r * 0.4, r, bc); c.save(); c.beginPath(); c.arc(x, y - r * 0.4, r, 0, 7); c.clip(); this.ro2.draw(c, x, y - r * 0.4, r, 0.42, tint(bc, 0.28)); this.ro.draw(c, x, y - r * 0.4, r, 0.1, '#1b1430'); c.restore();
     c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.arc(x - r * 0.35, y - r * 0.8, r * 0.22, 0, 7); c.fill();
-    const s = Math.cos(rot); if (s > 0) { c.fillStyle = '#2a1f3d'; for (const [a, b] of [[-3, -2], [3, -2], [0, 4]]) { c.beginPath(); c.arc(x + a * k, y - r * 0.4 + (Math.sin(rot) * r * 0.7) + b * k * s, 1.8 * k, 0, 7); c.fill(); } }
   }
   card(c) {
     const { frames } = scoreCard(this.p[this.seat].rolls, this.frames), w = 340 / this.frames, cur = frames.findIndex((f) => !f.complete);

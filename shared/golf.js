@@ -3,12 +3,17 @@
 export const GW = 360, GH = 600, BALL = 7, HOLE = 12;
 export const TICKS_PER_MS = 0.24, DT = 1 / 240;
 export const VMAX = 640, MAX_STROKES = 8;
-const FRICTION = 135, SAND = 760, DRAG = 0.45, CATCH = 360, MAX_TICKS = 10 * 240;
+const FRICTION = 135, SAND = 760, DRAG = 0.45, MAX_TICKS = 10 * 240;
 
 export const GOLF_GROUPS = [{ label: 'Löcher', opts: { 3: '3 Löcher', 5: '5 Löcher' } }, { label: 'Schwierigkeit', opts: { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' } }];
 export const GOLF_MODES = {};
-for (const n of [3, 5]) for (const [d, t] of [['leicht', 'Lange Ziellinie, freundliche Bahnen.'], ['mittel', 'Kurze Ziellinie, mehr Hindernisse.'], ['schwer', 'Fast keine Ziellinie, fiese Bahnen.']]) GOLF_MODES[`${n}-${d}`] = { holes: n, diff: d, label: `${n} Löcher, ${d}`, info: t };
+for (const n of [3, 5]) for (const [d, t] of [['leicht', 'Lange Ziellinie, freundliche Bahnen.'], ['mittel', 'Kurze Ziellinie, mehr Hindernisse, das Loch verzeiht weniger.'], ['schwer', 'Fast keine Ziellinie, fiese Bahnen. Nur mit genau der richtigen Kraft fällt der Ball.']]) GOLF_MODES[`${n}-${d}`] = { holes: n, diff: d, label: `${n} Löcher, ${d}`, info: t };
 export const TURN_SECS = 25;
+
+// Loch: Über der Öffnung fällt der Ball (GRAV). Erst wenn er so tief ist wie sein Halbmesser, ist er drin.
+// Zu schnell heißt: Er ist drüben, bevor er tief genug gefallen ist. Auf Schwer fällt er langsamer, man muss also feiner dosieren.
+export const DEEP = BALL;
+const GRAV = { leicht: 1500, mittel: 1150, schwer: 850 }, TILT = 320, LIP = 1.2;
 
 const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 // blocks: Polygone · sand/water: Kreise {x,y,r} oder Rechtecke {x,y,w,h}
@@ -26,16 +31,16 @@ export const LEVELS = [
     sand: [{ x: 180, y: 300, r: 78 }, { x: 95, y: 130, r: 34 }] },
   { name: 'Pfütze', diff: 'leicht', theme: 'strand', par: 3, tee: [180, 515], hole: [180, 100], outline: rect(60, 40, 240, 520),
     water: [{ x: 180, y: 300, r: 66 }] },
-  { name: 'Wäscheleine', diff: 'mittel', par: 3, tee: [180, 515], hole: [180, 95], outline: rect(50, 40, 260, 520),
+  { name: 'Wäscheleine', slopes: [{ x: 50, y: 60, w: 260, h: 90, ax: 70, ay: 0 }], diff: 'mittel', par: 3, tee: [180, 515], hole: [180, 95], outline: rect(50, 40, 260, 520),
     movers: [{ x: 60, y: 215, w: 100, h: 16, range: 140, period: 760 }, { x: 60, y: 365, w: 100, h: 16, range: 140, period: 1000 }] },
   { name: 'Kronkorken', diff: 'mittel', theme: 'bonbon', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
     bumpers: [{ x: 180, y: 180, r: 22 }, { x: 105, y: 260, r: 22 }, { x: 255, y: 260, r: 22 }, { x: 180, y: 345, r: 22 }, { x: 95, y: 410, r: 18 }, { x: 265, y: 410, r: 18 }] },
   { name: 'Kellerrampe', diff: 'mittel', par: 3, tee: [180, 520], hole: [180, 95],
     outline: [[60, 565], [60, 390], [110, 350], [110, 210], [50, 170], [50, 40], [310, 40], [310, 170], [250, 210], [250, 350], [300, 390], [300, 565]],
     slopes: [{ x: 110, y: 210, w: 140, h: 140, ax: 0, ay: 330 }] },
-  { name: 'Durchgang', diff: 'mittel', par: 3, tee: [85, 515], hole: [270, 95], outline: rect(40, 40, 280, 525),
+  { name: 'Durchgang', slopes: [{ x: 40, y: 60, w: 280, h: 100, ax: -75, ay: 0 }], diff: 'mittel', par: 3, tee: [85, 515], hole: [270, 95], outline: rect(40, 40, 280, 525),
     blocks: [rect(40, 390, 180, 16), rect(140, 230, 180, 16)], sand: [{ x: 280, y: 330, r: 30 }] },
-  { name: 'Letzte Runde', diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 520], hole: [180, 85], outline: rect(40, 40, 280, 525),
+  { name: 'Letzte Runde', slopes: [{ x: 40, y: 60, w: 280, h: 90, ax: 85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 520], hole: [180, 85], outline: rect(40, 40, 280, 525),
     water: [{ x: 40, y: 300, w: 92, h: 90 }, { x: 228, y: 300, w: 92, h: 90 }],
     movers: [{ x: 60, y: 205, w: 90, h: 16, range: 150, period: 860 }],
     bumpers: [{ x: 90, y: 120, r: 18 }, { x: 270, y: 120, r: 18 }] },
@@ -49,9 +54,9 @@ export const LEVELS = [
     water: [{ x: 40, y: 230, w: 112, h: 150 }, { x: 208, y: 230, w: 112, h: 150 }, { x: 40, y: 60, w: 50, h: 170 }, { x: 270, y: 60, w: 50, h: 170 }], blocks: [rect(140, 84, 80, 14)] },
   { name: 'Flipper', diff: 'mittel', theme: 'bonbon', par: 3, tee: [285, 525], hole: [120, 100], outline: [[40, 480], [40, 90], [90, 40], [320, 40], [320, 565], [250, 565], [250, 440], [180, 520]],
     bumpers: [{ x: 110, y: 230, r: 20 }, { x: 190, y: 180, r: 20 }, { x: 175, y: 300, r: 24 }, { x: 95, y: 350, r: 18 }], boosts: [{ x: 255, y: 330, w: 60, h: 60, ax: 0, ay: -700 }] },
-  { name: 'Schleuse', diff: 'schwer', theme: 'nacht', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(60, 40, 240, 525),
+  { name: 'Schleuse', slopes: [{ x: 60, y: 50, w: 240, h: 90, ax: -85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(60, 40, 240, 525),
     blocks: [rect(60, 290, 80, 18), rect(220, 290, 80, 18)], movers: [{ x: 90, y: 250, w: 80, h: 14, range: 100, period: 620 }, { x: 60, y: 160, w: 70, h: 14, range: 170, period: 900 }] },
-  { name: 'Zwei Rohre', diff: 'schwer', par: 3, tee: [180, 520], hole: [85, 95], outline: rect(40, 40, 280, 525),
+  { name: 'Zwei Rohre', slopes: [{ x: 40, y: 50, w: 280, h: 100, ax: 0, ay: 80 }], diff: 'schwer', par: 3, tee: [180, 520], hole: [85, 95], outline: rect(40, 40, 280, 525),
     blocks: [rect(40, 380, 280, 16), rect(40, 215, 280, 16)], pipes: [{ a: [95, 430], b: [265, 340], ox: -1, oy: 0 }, { a: [90, 265], b: [265, 175], ox: 0, oy: -1 }], sand: [{ x: 180, y: 300, r: 26 }] },
   { name: 'Gegenwind', diff: 'schwer', theme: 'eis', par: 4, tee: [180, 525], hole: [180, 85], outline: [[50, 565], [50, 320], [120, 270], [120, 200], [60, 150], [60, 40], [300, 40], [300, 150], [240, 200], [240, 270], [310, 320], [310, 565]],
     slopes: [{ x: 120, y: 200, w: 120, h: 70, ax: 0, ay: 420 }, { x: 50, y: 360, w: 130, h: 70, ax: 160, ay: 0 }], ice: [{ x: 180, y: 360, w: 130, h: 70 }], bumpers: [{ x: 180, y: 320, r: 15 }] },
@@ -72,7 +77,7 @@ export const LEVELS = [
     magnets: [{ x: 95, y: 340, r: 85, f: 520 }, { x: 265, y: 210, r: 85, f: 520 }], blocks: [rect(160, 270, 40, 14)] },
   { name: 'Schlittschuh', diff: 'schwer', theme: 'eis', par: 4, tee: [85, 520], hole: [85, 95], outline: [[40, 565], [40, 330], [200, 330], [200, 200], [40, 200], [40, 40], [320, 40], [320, 565]],
     ice: [{ x: 200, y: 180, w: 120, h: 385 }], gum: [{ x: 200, y: 60, w: 34, h: 70 }], bumpers: [{ x: 300, y: 60, r: 18 }] },
-  { name: 'Klebefalle', diff: 'schwer', theme: 'bonbon', par: 4, tee: [180, 525], hole: [180, 85], outline: rect(40, 40, 280, 525),
+  { name: 'Klebefalle', slopes: [{ x: 40, y: 50, w: 280, h: 95, ax: 90, ay: 0 }], diff: 'schwer', theme: 'bonbon', par: 4, tee: [180, 525], hole: [180, 85], outline: rect(40, 40, 280, 525),
     gum: [{ x: 40, y: 390, w: 180, h: 34 }, { x: 140, y: 260, w: 180, h: 34 }], jumps: [{ x: 90, y: 460, r: 20 }], movers: [{ x: 60, y: 165, w: 90, h: 14, range: 150, period: 900 }] },
   { name: 'Loggia-Finale', diff: 'schwer', theme: 'nacht', par: 4, tee: [85, 525], hole: [270, 85], outline: rect(40, 40, 280, 525),
     blocks: [rect(150, 420, 14, 145), rect(40, 190, 160, 14)], ice: [{ x: 40, y: 290, w: 280, h: 70 }], gum: [{ x: 280, y: 250, r: 28 }], water: [{ x: 40, y: 204, w: 90, h: 40 }],
@@ -83,13 +88,13 @@ export const LEVELS = [
     gum: [{ x: 170, y: 270, w: 140, h: 50 }], boosts: [{ x: 60, y: 290, w: 80, h: 70, ax: 0, ay: -500 }], bumpers: [{ x: 110, y: 130, r: 20 }] },
   { name: 'Strandbar', diff: 'leicht', theme: 'strand', par: 3, tee: [90, 520], hole: [270, 110], outline: [[40, 565], [40, 250], [170, 40], [320, 40], [320, 260], [190, 420], [190, 565]],
     sand: [{ x: 235, y: 220, r: 36 }, { x: 95, y: 330, r: 26 }], bumpers: [{ x: 165, y: 330, r: 15 }] },
-  { name: 'Doppelmühle', diff: 'mittel', par: 3, tee: [180, 525], hole: [180, 85], outline: rect(50, 40, 260, 525),
+  { name: 'Doppelmühle', slopes: [{ x: 50, y: 50, w: 260, h: 90, ax: 70, ay: 0 }], diff: 'mittel', par: 3, tee: [180, 525], hole: [180, 85], outline: rect(50, 40, 260, 525),
     spinners: [{ x: 115, y: 360, r: 55, period: 900 }, { x: 245, y: 210, r: 55, period: 760 }], blocks: [rect(230, 350, 80, 14), rect(50, 200, 80, 14)] },
   { name: 'Rohrpost', diff: 'mittel', theme: 'eis', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
     blocks: [rect(40, 300, 280, 16)], pipes: [{ a: [80, 350], b: [280, 260], ox: 0, oy: -1 }, { a: [280, 350], b: [80, 260], ox: 0, oy: -1 }], ice: [{ x: 40, y: 130, w: 280, h: 100 }], bumpers: [{ x: 180, y: 190, r: 18 }] },
   { name: 'Eiskanal', diff: 'mittel', theme: 'eis', par: 3, tee: [80, 525], hole: [80, 95], outline: [[40, 565], [40, 40], [150, 40], [150, 170], [320, 250], [320, 400], [150, 480], [150, 565]],
     ice: [{ x: 40, y: 170, w: 280, h: 290 }], slopes: [{ x: 210, y: 230, w: 110, h: 190, ax: -170, ay: 0 }], water: [{ x: 250, y: 325, r: 26 }] },
-  { name: 'Karussell', diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 525], hole: [180, 90], outline: rect(40, 40, 280, 525),
+  { name: 'Karussell', slopes: [{ x: 40, y: 50, w: 280, h: 65, ax: -85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 525], hole: [180, 90], outline: rect(40, 40, 280, 525),
     spinners: [{ x: 180, y: 330, r: 84, period: 700 }], magnets: [{ x: 85, y: 170, r: 75, f: 520 }, { x: 275, y: 170, r: 75, f: 520 }], blocks: [rect(150, 125, 60, 12)] },
   { name: 'Minenfeld', diff: 'schwer', theme: 'bonbon', par: 4, tee: [180, 530], hole: [180, 80], outline: rect(40, 40, 280, 525),
     bumpers: [{ x: 90, y: 440, r: 15 }, { x: 180, y: 410, r: 15 }, { x: 270, y: 440, r: 15 }, { x: 130, y: 260, r: 15 }, { x: 230, y: 260, r: 15 }], gum: [{ x: 90, y: 340, r: 26 }, { x: 180, y: 330, r: 26 }, { x: 270, y: 340, r: 26 }, { x: 90, y: 180, r: 26 }, { x: 180, y: 170, r: 22 }, { x: 270, y: 180, r: 26 }] },
@@ -125,14 +130,14 @@ export function spinAt(m, tick) {
   return { x, y, w: 2 / n * 960 / m.period };
 }
 
-export const newShot = (x, y, vx, vy, tick) => ({ x, y, x0: x, y0: y, vx, vy, tick, n: 0, over: false, sunk: false, water: false, hit: 0, air: 0, loose: false, fresh: true, reset: false });
+export const newShot = (x, y, vx, vy, tick) => ({ x, y, x0: x, y0: y, vx, vy, tick, n: 0, over: false, sunk: false, water: false, hit: 0, air: 0, loose: false, fresh: true, reset: false, z: 0, vz: 0, lip: 0 });
 
 // Ein Zeitschritt. s.hit > 0 meldet einen Aufprall (für Ton/Vibration).
 export function stepShot(l, s) {
   if (s.over) return;
   s.n++;
   s.hit = 0;
-  s.jump = false; s.stuck = false;
+  s.jump = false; s.stuck = false; s.lip = 0;
   if (s.fresh) for (const z of l.gum || []) if (inZone(z, s.x, s.y)) { s.vx *= 0.6; s.vy *= 0.6; s.loose = true; break; } // losreißen kostet Kraft
   s.fresh = false;
   s.x += s.vx * DT; s.y += s.vy * DT;
@@ -142,7 +147,9 @@ export function stepShot(l, s) {
     s.x += nx * depth; s.y += ny * depth;
     const rel = (s.vx - wallV) * nx + (s.vy - wallY) * ny;
     if (rel < 0) {
-      s.vx -= (1 + rest) * rel * nx; s.vy -= (1 + rest) * rel * ny;
+      const k = rest > 1 ? rest : rest * (1 + rel * 0.0002); // harte Treffer schlucken etwas mehr Schwung
+      s.vx -= (1 + k) * rel * nx; s.vy -= (1 + k) * rel * ny;
+      if (rest < 1) { const q = (s.vy * nx - s.vx * ny) * 0.03; s.vx += q * ny; s.vy -= q * nx; } // Reibung an der Bande
       if (-rel > s.hit) s.hit = -rel;
     }
   };
@@ -203,12 +210,23 @@ export function stepShot(l, s) {
   for (const z of l.boosts || []) if (inZone(z, s.x, s.y)) { slope = true; s.vx += z.ax * DT; s.vy += z.ay * DT; }
   for (const z of l.sand || []) if (inZone(z, s.x, s.y)) fr = SAND;
   if (gum && !s.loose) { fr = 3200; if (!s.glued) { s.glued = true; s.stuck = true; } } else s.glued = false;
-  for (const z of l.slopes || []) if (inZone(z, s.x, s.y)) { slope = true; s.vx += z.ax * DT; s.vy += z.ay * DT; }
+  for (const z of l.slopes || []) if (inZone(z, s.x, s.y)) { if (z.ax * z.ax + z.ay * z.ay > fr * fr) slope = true; s.vx += z.ax * DT; s.vy += z.ay * DT; }
   let v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
   const hx = l.hole[0] - s.x, hy = l.hole[1] - s.y, hd = Math.sqrt(hx * hx + hy * hy);
-  if (hd < HOLE - 1 && v < CATCH) {
-    s.x = l.hole[0]; s.y = l.hole[1]; s.vx = s.vy = 0; s.sunk = s.over = true; return;
+  if (hd < HOLE && s.n < MAX_TICKS) { // über dem Loch: fallen und zur Mitte kippen
+    s.vz += (GRAV[l.diff] || GRAV.mittel) * DT; s.z += s.vz * DT;
+    s.vx += hx / HOLE * TILT * DT; s.vy += hy / HOLE * TILT * DT;
+    if (s.z >= DEEP) { s.vx = s.vy = 0; s.sunk = s.over = true; }
+    return;
   }
+  if (s.z > 0) { // an der hinteren Kante: herausspringen kostet Schwung, wer zu tief ist, prallt zurück
+    const nx = -hx / hd, ny = -hy / hd, out = s.vx * nx + s.vy * ny, sl = s.vx * ny - s.vy * nx, e = out * out + 0.45 * sl * sl - 2 * (GRAV[l.diff] || GRAV.mittel) * s.z; // wer nur streift, rutscht leichter wieder heraus
+    s.lip = out > 1 ? out : 1;
+    const to = e > 0 ? Math.min(0.92 * out, Math.sqrt(e)) : -0.35 * out;
+    s.vx += (to - out) * nx; s.vy += (to - out) * ny;
+    if (e > 0) s.z = s.vz = 0; else { s.x = l.hole[0] + nx * (HOLE - 0.2); s.y = l.hole[1] + ny * (HOLE - 0.2); }
+    v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+  } else if (hd < HOLE + LIP && fr <= FRICTION) { s.vx += hx / hd * 210 * DT; s.vy += hy / hd * 210 * DT; slope = true; v = Math.sqrt(s.vx * s.vx + s.vy * s.vy); } // liegt auf der Kante und kippt
   for (const z of l.water || []) if (inZone(z, s.x, s.y)) {
     s.wx = s.x; s.wy = s.y; s.x = s.x0; s.y = s.y0; s.vx = s.vy = 0; s.water = s.reset = s.over = true; return;
   }
@@ -241,11 +259,11 @@ export function stepWorld(w) {
   if (w.over) return;
   const { b } = w;
   w.knock = 0;
-  for (const s of b) if (s) { s.hit = 0; s.pipe = s.jump = s.stuck = false; if (!s.over) { s.n = w.n; stepShot(w.l, s); } }
+  for (const s of b) if (s) { s.hit = 0; s.pipe = s.jump = s.stuck = false; s.lip = 0; if (!s.over) { s.n = w.n; stepShot(w.l, s); } }
   w.n++;
   for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
     const p = b[i], q = b[j];
-    if (!p || !q || p.sunk || q.sunk || p.reset || q.reset || p.air > 0 || q.air > 0) continue;
+    if (!p || !q || p.sunk || q.sunk || p.reset || q.reset || p.air > 0 || q.air > 0 || p.z > 2 || q.z > 2) continue;
     const dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy, R = BALL * 2;
     if (d2 >= R * R) continue;
     const d = Math.sqrt(d2), nx = d > 0 ? dx / d : 0, ny = d > 0 ? dy / d : -1, o = (R - d) / 2 + 0.01;

@@ -38,8 +38,12 @@ export const isFull = (b) => !b.includes(-1);
 export function botMove(board, m, me, depth = 5) {
   const b = board.slice();
   const order = [...Array(m.cols).keys()].sort((x, y) => Math.abs(x - (m.cols - 1) / 2) - Math.abs(y - (m.cols - 1) / 2));
+  // Stellung bewerten: offene Reihen zählen, je voller desto mehr
+  const lines = []; for (let c = 0; c < m.cols; c++) for (let r = 0; r < m.rows; r++) for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const ex = c + dx * (m.need - 1), ey = r + dy * (m.need - 1); if (ex < m.cols && ey >= 0 && ey < m.rows) lines.push(Array.from({ length: m.need }, (_, i) => (r + dy * i) * m.cols + c + dx * i)); }
+  const rate = (p) => { let v = 0; for (const l of lines) { let x = 0, y = 0; for (const i of l) { if (b[i] === p) x++; else if (b[i] >= 0) y++; } if (x && !y) v += x * x * x; else if (y && !x) v -= y * y * y; } return Math.max(-60, Math.min(60, v * 0.35)); };
   const search = (p, d, alpha, beta) => {
-    if (isFull(b) || d === 0) return 0;
+    if (isFull(b)) return 0;
+    if (d === 0) return rate(p);
     let best = -1e9;
     for (const c of order) {
       const r = dropRow(b, m, c);

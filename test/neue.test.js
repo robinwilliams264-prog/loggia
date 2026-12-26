@@ -263,3 +263,31 @@ test('Wiehberg: Züge, Gehalt, Extrawurf, Gefängnis, Tauschfeld, Schulden, Plei
     G.done(); assert.equal(m.res.length, 1); assert.ok(m.res[0].winners.length >= 1);
   }
 });
+
+import * as KK from '../shared/kicker.js';
+import { throwMs } from '../shared/rampe.js';
+test('Minigolf: nur mit richtiger Kraft ins Loch, am Rand wird es enger, auf Schwer am engsten', () => {
+  const bahn = (diff) => ({ diff, tee: [180, 550], hole: [180, 300], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]] });
+  const rein = (diff, off) => { let n = 0; for (let v = 100; v <= 600; v += 5) if (GG.runShot(bahn(diff), 180 + off, 400, 0, -v, 0).sunk) n++; return n; };
+  for (const d of ['leicht', 'mittel', 'schwer']) {
+    assert.ok(GG.runShot(bahn(d), 180, 400, 0, -200, 0).sunk);
+    const s = GG.runShot(bahn(d), 180, 400, 0, -600, 0); assert.ok(!s.sunk && s.n > 100, 'zu fest rollt drüber');
+    assert.ok(rein(d, 11) < rein(d, 0) && rein(d, 11) > 0, `${d}: Rand ${rein(d, 11)}, Mitte ${rein(d, 0)}`); assert.equal(rein(d, 16), 0);
+  }
+  assert.ok(rein('schwer', 0) < rein('mittel', 0) && rein('mittel', 0) < rein('leicht', 0));
+});
+test('Tischfußball: Tor erst ganz hinter der Linie, Pfosten wirft zurück', () => {
+  const weg = [[40, 500], [100, 500], [240, 500], [300, 500], [170, 120], [30, 300], [70, 300], [270, 300], [310, 300], [310, 250]];
+  const s = KK.newShot([...weg, [170, 60]], 4, 0, -700); let linie = 0; while (!s.over) { KK.stepShot(s); if (s.o[10].y < 0 && !s.over) linie++; }
+  assert.equal(s.goal, 0); assert.ok(linie > 0 && s.o[10].y < -KK.BR);
+  let post = 0; for (let x = 108; x < 126; x++) { const q = KK.newShot([...weg.slice(0, 4), [x, 140], ...weg.slice(5), [x, 100]], 4, 0, -900); let hit = false; while (!q.over) { KK.stepShot(q); if (q.post > 50) hit = true; } if (hit && q.goal < 0) post++; } assert.ok(post > 0);
+});
+test('Bowling: volle Kraft räumt schlechter ab als ein guter Wurf, angetippte Pins können stehen bleiben', () => {
+  const all = Array(10).fill(true), avg = (v) => { let s = 0, n = 0; for (let x = 90; x <= 120; x++) for (let a = -10; a <= 10; a += 4) { s += 10 - runRoll({ x, a, v, s: 0 }, all).standing.filter(Boolean).length; n++; } return s / n; };
+  assert.ok(avg(720) > avg(890) + 0.4, `${avg(720)} ${avg(890)}`); assert.ok(!validRoll({ x: 100, a: 0, v: 700, s: 31 }));
+});
+test('Rampe und Becher: Ringe und Ränder entscheiden, alles bleibt wiederholbar und endet', () => {
+  let ring = 0; for (let a = -1000; a <= 1000; a += 37) for (let p = 0; p <= 1000; p += 13) { const l = land({ a, p }); assert.deepEqual(l, land({ a, p })); assert.ok(throwMs(l) < 4000 && l.path.every(([x, y]) => Math.abs(x) <= 100 && y <= 260 && y > -20), `${a} ${p}`); if (l.hits.length) ring++; } assert.ok(ring > 100);
+  assert.ok(land({ a: 0, p: 1000 }).pts <= 10); // viel zu fest
+  const c = C.rack(6), n = { sauber: 0, rand: 0, tisch: 0, raus: 0 }; for (let a = -600; a <= 600; a += 11) for (let p = 200; p <= 900; p += 7) { const l = C.toss(c, { a, p }); assert.ok(l.hit < c.length); if (l.hit >= 0) n[l.table ? 'tisch' : l.rim >= 0 ? 'rand' : 'sauber']++; else if (l.rim >= 0) n.raus++; } console.log('  Becher', JSON.stringify(n)); assert.ok(Object.values(n).every((v) => v > 0) && n.sauber > n.rand);
+});
