@@ -20,7 +20,7 @@ export class Store {
     this.fresh = this.d.reset !== RESET;
     if (this.fresh) { Object.assign(this.d, { reset: RESET, ledger: [], pending: [], asks: {} }); for (const u of Object.values(this.d.users)) { u.played = 0; u.won = 0; u.g = {}; } }
     const all = Object.values(this.d.users); // Konten von früher kannten sich alle
-    for (const u of all) { u.key ||= id(9); u.friends ||= all.filter((x) => x !== u && !x.friends?.length).map((x) => x.id); }
+    for (const u of all) { if ('paypal' in u) { delete u.paypal; this.fresh = true; } u.key ||= id(9); u.friends ||= all.filter((x) => x !== u && !x.friends?.length).map((x) => x.id); }
     for (const u of all) for (const f of u.friends) if (this.d.users[f] && !this.d.users[f].friends.includes(u.id)) this.d.users[f].friends.push(u.id);
     this.bal = {}; this.debts = new Debts();
     for (const e of this.d.ledger) this.#apply(e);
@@ -37,8 +37,8 @@ export class Store {
   byName(name) { const k = String(name).trim().toLowerCase(); return Object.values(this.d.users).find((u) => u.name.toLowerCase() === k); }
   setPin(u, pin) { u.salt = id(16); u.pin = crypto.scryptSync(pin, u.salt, 32).toString('hex'); }
   checkPin(u, pin) { return crypto.timingSafeEqual(crypto.scryptSync(String(pin), u.salt, 32), Buffer.from(u.pin, 'hex')); }
-  addUser({ name, pin, color, fig, paypal }) {
-    const u = { id: id(), name, color, fig, paypal, key: id(9), friends: [], tokens: [], played: 0, won: 0 };
+  addUser({ name, pin, color, fig }) {
+    const u = { id: id(), name, color, fig, key: id(9), friends: [], tokens: [], played: 0, won: 0 };
     this.setPin(u, pin);
     this.d.users[u.id] = u;
     this.save();
@@ -81,7 +81,7 @@ export class Store {
     if (p.length) { for (const q of p) this.d.asks[q.to] = Date.now(); this.save(); }
     return [...new Set(p.map((q) => q.from))];
   }
-  // Der Empfänger hat das Geld schon (bar oder PayPal) und hakt es selbst ab.
+  // Der Empfänger hat das Geld schon und hakt es selbst ab.
   received(to, from, cents) {
     if (!this.plan().some((p) => p.from === from && p.to === to && p.cents === cents)) return false;
     this.book({ type: 'payment', deltas: { [from]: cents, [to]: -cents } });
@@ -89,9 +89,9 @@ export class Store {
     this.save();
     return true;
   }
-  markPaid(from, to, cents, cash) {
+  markPaid(from, to, cents) {
     if (!this.plan().some((p) => p.from === from && p.to === to && p.cents === cents)) return null;
-    const p = { id: id(6), ts: Date.now(), from, to, cents, cash: !!cash };
+    const p = { id: id(6), ts: Date.now(), from, to, cents };
     this.d.pending.push(p);
     if (!this.plan().some((q) => q.to === to)) delete this.d.asks[to];
     this.save();

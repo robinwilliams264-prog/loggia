@@ -73,8 +73,3 @@ export function tonight(entries, now = Date.now()) {
   return d;
 }
 export const euroText = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
-export function cleanPaypal(v) {
-  const s = String(v ?? '').trim().replace(/^(https?:\/\/)?(www\.)?paypal\.(me|com\/paypalme)\//i, '').replace(/[/?].*$/, '').replace(/^@/, '');
-  if (s && !/^[A-Za-z0-9]{1,20}$/.test(s)) throw 'Der PayPal.Me-Name hat nur Buchstaben und Ziffern (höchstens 20)';
-  return s;
-}

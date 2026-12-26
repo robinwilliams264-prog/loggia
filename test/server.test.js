@@ -29,7 +29,7 @@ function client(port) {
 }
 async function join(port, name, x = {}) {
   const c = client(port); await c.ready;
-  const m = await c.ask({ t: 'register', name, pin: '1234', code: 'hof', color: 'blau', adult: true, paypal: '', ...x }, 'authed');
+  const m = await c.ask({ t: 'register', name, pin: '1234', code: 'hof', color: 'blau', adult: true, ...x }, 'authed');
   c.id = m.me; c.token = m.token; return c;
 }
 async function table(a, b, o) {
@@ -62,7 +62,7 @@ test('Pott: Summe ist immer null, Rest-Cent geht nicht verloren', () => {
 });
 test('Kasse: Plan gleicht alle aus, Neustart behält Stand', () => {
   const f = tmp(), s = new Store(f);
-  const [a, b, c] = ['A1', 'B1', 'C1'].map((name) => s.addUser({ name, pin: '1234', color: 'blau', paypal: '' }).id);
+  const [a, b, c] = ['A1', 'B1', 'C1'].map((name) => s.addUser({ name, pin: '1234', color: 'blau' }).id);
   s.book({ type: 'match', deltas: { [a]: 400, [b]: -200, [c]: -200 } });
   s.book({ type: 'match', deltas: { [a]: -100, [b]: 100 } });
   assert.throws(() => s.book({ type: 'match', deltas: { [a]: 1 } }));
@@ -78,9 +78,9 @@ test('Anmeldung: Code, PIN, Token, Sperre, keine Dateien außerhalb', async () =
   try {
     const x = client(port); await x.ready;
     assert.match((await x.ask({ t: 'register', name: 'Eva', pin: '1234', code: 'falsch', adult: true }, 'err')).msg, /code/);
-    const a = await join(port, 'Eva', { paypal: 'https://paypal.me/EvaTest' });
+    const a = await join(port, 'Eva', { paypal: 'EvaTest' });
     await a.wait('lobby');
-    assert.equal(a.last('lobby').users[0].paypal, 'EvaTest');
+    assert.ok(!JSON.stringify([a.last('lobby'), app.db.d]).includes('EvaTest')); // PayPal wird nirgends gespeichert
     assert.ok(!JSON.stringify(a.log).includes('"salt"'));
     assert.match((await x.ask({ t: 'register', name: 'eva', pin: '1234', code: 'hof', adult: true }, 'err')).msg, /schon/);
     const y = client(port); await y.ready;

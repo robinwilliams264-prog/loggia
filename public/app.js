@@ -327,18 +327,15 @@ const since = (ts) => { const n = days(ts); return n === 0 ? 'seit heute' : n ==
 const why = (p) => h('small', { class: days(p.since) >= 7 ? 'no' : '' }, since(p.since) + (p.games.length ? ` (${p.games.map((g) => META[g]?.name).filter(Boolean).join(', ')})` : ''));
 // Zwei Tipps, damit nichts aus Versehen abgehakt wird
 const sure = (label, f) => { let on = false; const b = h('button', { class: 'sec sm', onclick: () => { if (on) { f(); return; } on = true; b.textContent = 'Sicher?'; b.className = 'pri sm'; setTimeout(() => { on = false; b.textContent = label; b.className = 'sec sm'; }, 3500); } }, label); return b; };
-const ppLink = (u, cents) => `https://www.paypal.com/paypalme/${u.paypal}/${(cents / 100).toFixed(2)}EUR`;
 async function remind(p) {
-  const me = user(S.me), text = `Hi ${user(p.from).name}, von der Loggia sind noch ${euro(p.cents)} offen.${me.paypal ? ' ' + ppLink(me, p.cents) : ''}`;
+  const text = `Hi ${user(p.from).name}, von der Loggia sind noch ${euro(p.cents)} offen. Gib sie mir einfach beim nächsten Mal bar.`;
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Nachricht kopiert, du kannst sie jetzt einfügen'); } catch { prompt('Nachricht zum Kopieren:', text); }
 }
 function payRow(p) {
   const to = user(p.to);
   return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), why(p), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Bitte jetzt bezahlen')),
-    to.paypal && h('a', { class: 'pri sm', href: ppLink(to, p.cents), target: '_blank', rel: 'noopener noreferrer' }, 'PayPal öffnen'),
-    to.paypal && h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Überwiesen'),
-    h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents, cash: true }) }, 'Bar bezahlt'));
+    h('button', { class: 'pri sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Bar bezahlt'));
 }
 const getRow = (p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${user(p.from).name}: ${euro(p.cents)}`), why(p)),
   h('button', { class: 'sec sm', onclick: () => remind(p) }, 'Erinnern'), sure('Geld ist da', () => send({ t: 'got', from: p.from, cents: p.cents })));
@@ -346,7 +343,7 @@ function kasse() {
   const me = user(S.me), L = S.lobby, mine = L.plan.filter((p) => p.from === S.me), get = L.plan.filter((p) => p.to === S.me), rest = L.plan.filter((p) => p.from !== S.me && p.to !== S.me), inn = L.pending.filter((p) => p.to === S.me), out = L.pending.filter((p) => p.from === S.me), sum = (a) => a.reduce((x, p) => x + p.cents, 0);
   return h('div', {},
     h('div', { class: 'stand ' + (me.balance < 0 ? 'neg' : '') }, h('small', {}, 'Dein Stand'), h('strong', {}, balText(me.balance)), h('p', {}, get.length && mine.length ? `Du bekommst ${euro(sum(get))} und zahlst ${euro(sum(mine))}.` : me.balance > 0 ? 'So viel bekommst du noch.' : me.balance < 0 ? 'So viel schuldest du noch.' : 'Keine offenen Beträge.')),
-    inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`), h('small', {}, p.cash ? 'bar' : 'per PayPal')), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
+    inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`), h('small', {}, 'bar bekommen?')), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
     get.length > 0 && h('section', { class: 'owe' }, h('h2', {}, 'Schulden dir noch Geld'), get.map(getRow)),
     mine.length > 0 && h('section', {}, h('h2', {}, 'Du schuldest noch'), mine.map(payRow)),
     out.length > 0 && h('section', {}, h('h2', {}, 'Wartet auf Bestätigung'), out.map((p) => h('div', { class: 'pay' }, face(user(p.to), 40), h('b', { class: 'grow' }, `${euro(p.cents)} an ${user(p.to).name}`), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Zurückziehen')))),
@@ -372,11 +369,10 @@ function appendChat(c) { const l = document.getElementById('log'); if (!l) retur
 const scrollChat = () => { const l = document.getElementById('log'); if (l) l.scrollTop = l.scrollHeight; };
 function profil() {
   const me = user(S.me); let color = me.color, who = fig(me);
-  const pp = h('input', { value: me.paypal || '', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' });
   const limit = h('input', { inputmode: 'decimal', placeholder: 'z. B. 10', value: +mem.limit ? String(mem.limit / 100).replace('.', ',') : '', onchange: () => { const v = Math.round(parseFloat(limit.value.replace(',', '.')) * 100); if (v > 0) { mem.limit = v; toast(`Limit: ${euro(v)} pro Abend`); } else { delete mem.limit; limit.value = ''; toast('Kein eigenes Limit'); } } });
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
   return h('div', {}, h('div', { class: 'who1' }, h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
-    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who, paypal: pp.value }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name (freiwillig)'), pp, h('small', {}, 'Name oder ganzer Link. Deine Freunde und Mitspieler sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
+    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('button', { class: 'pri' }, 'Speichern')),
     h('label', { class: 'field' }, h('span', {}, 'Mein Limit pro Abend'), limit, h('small', {}, 'So viel willst du an einem Abend höchstens verlieren. Leer heißt kein eigenes Limit. Gilt nur auf diesem Gerät.')),
     sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && installCard(true), !ARTIFACT && h('p', { class: 'mut' }, S.temp ? 'Speicher: nur vorübergehend. Konten und Kasse gehen bei einem Neustart verloren.' : 'Speicher: dauerhaft'),

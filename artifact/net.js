@@ -1,7 +1,7 @@
 // Artefakt-Version: gleiche Nachrichten wie der Server, aber über Live-Raum und Datenbank des Artefakts.
 // Wer einen Tisch aufmacht, dessen Gerät rechnet die Partie. Ergebnisse landen in der Datenbank.
 import { GAMES } from './engine/games.js';
-import { potDeltas, Debts, tonight, euroText, cleanPaypal } from './shared/kasse.js';
+import { potDeltas, Debts, tonight, euroText } from './shared/kasse.js';
 export const ARTIFACT = true;
 const FROM = Date.UTC(2026, 11, 26, 22, 39); // Neuanfang: Siege, Level und Kasse zählen erst ab hier
 const MAX_STAKE = 2000, MAX_DEBT = 5000, GRACE = 60000, HOST_GRACE = 25000, STALE = 14000;
@@ -36,7 +36,7 @@ export function openSocket() {
     ...pays(true).map((p) => ({ id: p.id, type: 'payment', ts: p.ts, deltas: { [p.from]: p.cents, [p.to]: -p.cents } }))].sort((x, y) => x.ts - y.ts || (x.id < y.id ? -1 : 1));
   const plan = () => new Debts(entries()).list(pays(false));
   const figOk = (f) => (typeof f === 'string' && /^[a-z]{1,16}$/.test(f) ? f : '');
-  const player = (u) => { const p = D.players[u] || {}; return { name: str(p.name, 16) || 'Jemand', color: COLORS.includes(p.color) ? p.color : 'braun', fig: figOk(p.fig), paypal: /^[A-Za-z0-9]{1,20}$/.test(p.paypal) ? p.paypal : '' }; };
+  const player = (u) => { const p = D.players[u] || {}; return { name: str(p.name, 16) || 'Jemand', color: COLORS.includes(p.color) ? p.color : 'braun', fig: figOk(p.fig) }; };
   const locks = {};
   const write = (key, f) => (locks[key] = (locks[key] || Promise.resolve()).then(f, f)); // nie zwei Schreibvorgänge zugleich pro Dokument
   const saveErr = (e) => { console.warn(e); err(e?.code === 'invalid_argument' ? 'Du darfst hier nur zusehen. Lass dich als Bearbeiter einladen.' : e?.code === 'quota_exceeded' ? 'Der Speicher ist voll' : 'Speichern hat nicht geklappt. Versuch es noch mal.'); };
@@ -293,7 +293,7 @@ export function openSocket() {
     const name = cur ? cur.name : String(m.name ?? '').replace(/\s+/g, ' ').trim();
     if (name.length < 2 || name.length > 16) throw 'Dein Name braucht 2 bis 16 Zeichen';
     if (!cur && Object.entries(D.players).some(([u, p]) => u !== uid && str(p.name, 16).toLowerCase() === name.toLowerCase())) throw 'Den Namen gibt es schon';
-    return { name, color: COLORS.includes(m.color) ? m.color : 'tomate', fig: figOk(m.fig), paypal: cleanPaypal(m.paypal) };
+    return { name, color: COLORS.includes(m.color) ? m.color : 'tomate', fig: figOk(m.fig) };
   }
   const H = {
     auth() { if (D.players[uid]) enter(); else out({ t: 'noauth' }); },
@@ -328,7 +328,7 @@ export function openSocket() {
     },
     async paid(m) {
       if (!plan().some((p) => p.from === uid && p.to === m.to && p.cents === m.cents)) throw 'Der Stand hat sich geändert, schau noch mal';
-      const id = rnd(), p = { from: uid, to: m.to, cents: m.cents, ts: Date.now(), ok: false, cash: m.cash === true };
+      const id = rnd(), p = { from: uid, to: m.to, cents: m.cents, ts: Date.now(), ok: false };
       D.payments[id] = p; pushLobby();
       try { await save('payments/' + id, p); } catch (e) { delete D.payments[id]; pushLobby(); throw e; }
       if (D.asks[m.to]?.on && !plan().some((q) => q.to === m.to)) await save('asks/' + m.to, { on: false, ts: Date.now() });
@@ -364,7 +364,7 @@ export function openSocket() {
       db.collection(name).onSnapshot((snap) => {
         const next = {}; for (const d of snap.docs) next[d.id] = d.data();
         if (ready && name === 'asks') for (const u of Object.keys(next)) { const q = next[u]; if (q.on && q.by !== uid && q.ts !== D.asks[u]?.ts && q.ts !== asked && plan().some((p) => p.from === uid && p.to === u)) { asked = q.ts; out({ t: 'ok', msg: `${player(q.by).name} rechnet ab. Schau in die Kasse.` }); } }
-        if (ready && name === 'payments') for (const [k, p] of Object.entries(next)) if (okPay(p) && p.to === uid && !p.ok && !D.payments[k]) out({ t: 'ok', msg: `${player(p.from).name} hat dir ${euroText(p.cents)} ${p.cash ? 'bar gegeben' : 'geschickt'}. Stimmt das? Schau in die Kasse.` });
+        if (ready && name === 'payments') for (const [k, p] of Object.entries(next)) if (okPay(p) && p.to === uid && !p.ok && !D.payments[k]) out({ t: 'ok', msg: `${player(p.from).name} hat dir ${euroText(p.cents)} bar gegeben. Stimmt das? Schau in die Kasse.` });
         if (name === 'players' && D.players[uid] && !next[uid] && snap.metadata.fromCache) next[uid] = D.players[uid];
         D[name] = next;
         if (name === 'chat') news(); if (name === 'matches') overruled();
@@ -387,6 +387,7 @@ export function openSocket() {
         }, () => { R = null; pushLobby(); });
       }
     } else try { const p = JSON.parse(localStorage.hofProfil || 'null'); if (p) D.players[uid] = p; } catch { /* kein Profil */ }
+    if (D.players[uid]?.paypal !== undefined) { const { paypal, ...p } = D.players[uid]; D.players[uid] = p; if (db) save('players/' + uid, p); else localStorage.hofProfil = JSON.stringify(p); } // Altlast löschen
     ws.readyState = 1; ws.onopen?.();
     setInterval(() => { watchSeats(); watchHost(); }, 1000);
   })();

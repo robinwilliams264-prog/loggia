@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, COLORS, id, potDeltas } from './store.js';
 import { GAMES } from './games.js';
-import { cleanPaypal, tonight, euroText as euro } from '../shared/kasse.js';
+import { tonight, euroText as euro } from '../shared/kasse.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
@@ -66,7 +66,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     const r0 = roomOf(me); if (r0?.uids) for (const u of r0.uids) if (users[u]) known.add(u);
     return {
       t: 'lobby', friends: [...friends], wants, invites: mine.filter((r) => r.state === 'wait' && r.inv.has(me) && r.seats.length < GAMES[r.game].max).map((r) => ({ id: r.id, from: r.inv.get(me) })),
-      users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
+      users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', played: u.played, won: u.won, g: u.g || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
       rooms: mine.map(pub), plan: pl, pending: pend, asks: Object.keys(db.d.asks).filter((u) => known.has(u)), ledger: led,
     };
   }
@@ -239,7 +239,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
       if (pin.length < 4 || pin.length > 64) throw 'Die PIN braucht mindestens 4 Zeichen';
       if (db.byName(name)) throw 'Den Namen gibt es schon';
       if (m.adult !== true) throw 'Mitspielen geht erst ab 18';
-      const u = db.addUser({ name, pin, color: cleanColor(m.color), fig: cleanFig(m.fig), paypal: cleanPaypal(m.paypal) });
+      const u = db.addUser({ name, pin, color: cleanColor(m.color), fig: cleanFig(m.fig) });
       enter(ws, u, db.newToken(u));
     },
     login(ws, m) {
@@ -253,7 +253,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
   };
   const authed = {
     logout(ws, m) { db.dropToken(users[ws.uid], m.token); ws.close(); },
-    profile(ws, m) { const u = users[ws.uid], pp = cleanPaypal(m.paypal); u.color = cleanColor(m.color); u.fig = cleanFig(m.fig); u.paypal = pp; db.save(); send(ws, { t: 'ok', msg: 'Gespeichert' }); const r = roomOf(u.id); if (r) pushRoom(r); pushLobby(); },
+    profile(ws, m) { const u = users[ws.uid]; u.color = cleanColor(m.color); u.fig = cleanFig(m.fig); db.save(); send(ws, { t: 'ok', msg: 'Gespeichert' }); const r = roomOf(u.id); if (r) pushRoom(r); pushLobby(); },
     chat(ws, m) {
       const text = String(m.text ?? '').trim().slice(0, 400), now = Date.now();
       if (!text) return;
@@ -309,7 +309,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
       ws.lastEmote = now;
       toRoom(r, { t: 'emote', uid: ws.uid, e: m.e });
     },
-    paid(ws, m) { const p = db.markPaid(ws.uid, m.to, m.cents, m.cash === true); if (!p) throw 'Der Stand hat sich geändert, schau noch mal'; toUser(p.to, { t: 'ok', msg: `${users[p.from].name} hat dir ${euro(p.cents)} ${p.cash ? 'bar gegeben' : 'geschickt'}. Stimmt das? Schau in die Kasse.` }); pushLobby(); },
+    paid(ws, m) { const p = db.markPaid(ws.uid, m.to, m.cents); if (!p) throw 'Der Stand hat sich geändert, schau noch mal'; toUser(p.to, { t: 'ok', msg: `${users[p.from].name} hat dir ${euro(p.cents)} bar gegeben. Stimmt das? Schau in die Kasse.` }); pushLobby(); },
     settle(ws) {
       const now = Date.now();
       if (now - (ws.lastAsk || 0) < 5000) return;
