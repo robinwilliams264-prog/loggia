@@ -49,7 +49,7 @@ export default class {
           if (an.d && !an.got) { // jetzt zählt es
             const { d } = an; an.got = true; an.fin = an.t + 290;
             this.sp.add(x, y, d.d.pts >= 50 ? 40 : 8, l.f > 1 ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal');
-            this.pop = { t: 0, x, y: Math.max(90, y), s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `Kugel ${d.s.pts.length + 1} von ${this.n}`);
+            this.pop = { t: 0, x, y: Math.max(90, y), s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `${l.wall && d.d.pts <= 10 ? 'Zu fest, abgeprallt! ' : ''}Kugel ${d.s.pts.length + 1} von ${this.n}`);
           }
         }
       }
