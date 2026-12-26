@@ -52,11 +52,11 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   const minOf = (r) => Math.max(GAMES[r.game].min, GAMES[r.game].modes[r.mode].min || 0);
   const pub = (r) => ({
     id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
-    seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
+    seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, fig: s.bot ? '' : users[s.uid].fig || '', ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
   });
   const lobby = () => { const day = tonight(db.d.ledger.slice(-400)); return {
     t: 'lobby',
-    users: Object.values(users).map((u) => ({ id: u.id, name: u.name, color: u.color, paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, online: online.has(u.id), balance: db.balance(u.id), today: day[u.id] || 0 })),
+    users: Object.values(users).map((u) => ({ id: u.id, name: u.name, color: u.color, fig: u.fig || '', paypal: u.paypal, played: u.played, won: u.won, g: u.g || {}, online: online.has(u.id), balance: db.balance(u.id), today: day[u.id] || 0 })),
     rooms: [...rooms.values()].filter((r) => !r.solo).map(pub),
     plan: db.plan(), pending: db.d.pending, asks: Object.keys(db.d.asks),
     ledger: db.d.ledger.slice(-40).reverse(),
@@ -197,6 +197,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   const fails = new Map();
   const guard = (key) => { const f = fails.get(key); if (f && f.n >= 6 && Date.now() - f.t < 300000) throw 'Zu viele Versuche. Bitte 5 Minuten warten.'; };
   const fail = (key, msg) => { const f = fails.get(key); fails.set(key, { n: f && Date.now() - f.t < 300000 ? f.n + 1 : 1, t: Date.now() }); throw msg; };
+  const cleanFig = (f) => (typeof f === 'string' && /^[a-z]{1,16}$/.test(f) ? f : '');
   const cleanColor = (c) => (COLORS.includes(c) ? c : COLORS[0]);
   function enter(ws, u, token) {
     const old = online.get(u.id);
@@ -221,7 +222,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
       if (pin.length < 4 || pin.length > 64) throw 'Die PIN braucht mindestens 4 Zeichen';
       if (db.byName(name)) throw 'Den Namen gibt es schon';
       if (m.adult !== true) throw 'Mitspielen geht erst ab 18';
-      const u = db.addUser({ name, pin, color: cleanColor(m.color), paypal: cleanPaypal(m.paypal) });
+      const u = db.addUser({ name, pin, color: cleanColor(m.color), fig: cleanFig(m.fig), paypal: cleanPaypal(m.paypal) });
       enter(ws, u, db.newToken(u));
     },
     login(ws, m) {
@@ -235,7 +236,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   };
   const authed = {
     logout(ws, m) { db.dropToken(users[ws.uid], m.token); ws.close(); },
-    profile(ws, m) { const u = users[ws.uid], pp = cleanPaypal(m.paypal); u.color = cleanColor(m.color); u.paypal = pp; db.save(); send(ws, { t: 'ok', msg: 'Gespeichert' }); const r = roomOf(u.id); if (r) pushRoom(r); pushLobby(); },
+    profile(ws, m) { const u = users[ws.uid], pp = cleanPaypal(m.paypal); u.color = cleanColor(m.color); u.fig = cleanFig(m.fig); u.paypal = pp; db.save(); send(ws, { t: 'ok', msg: 'Gespeichert' }); const r = roomOf(u.id); if (r) pushRoom(r); pushLobby(); },
     chat(ws, m) {
       const text = String(m.text ?? '').trim().slice(0, 400), now = Date.now();
       if (!text) return;

@@ -34,7 +34,8 @@ export function openSocket() {
   const entries = () => [...matches().filter(([, m]) => m.stake > 0).map(([id, m]) => ({ id, type: 'match', ts: m.ts, game: m.game, mode: m.mode, stake: m.stake, winners: m.winners, deltas: m.deltas })),
     ...pays(true).map((p) => ({ id: p.id, type: 'payment', ts: p.ts, deltas: { [p.from]: p.cents, [p.to]: -p.cents } }))].sort((x, y) => x.ts - y.ts || (x.id < y.id ? -1 : 1));
   const plan = () => new Debts(entries()).list(pays(false));
-  const player = (u) => { const p = D.players[u] || {}; return { name: str(p.name, 16) || 'Jemand', color: COLORS.includes(p.color) ? p.color : 'braun', paypal: /^[A-Za-z0-9]{1,20}$/.test(p.paypal) ? p.paypal : '' }; };
+  const figOk = (f) => (typeof f === 'string' && /^[a-z]{1,16}$/.test(f) ? f : '');
+  const player = (u) => { const p = D.players[u] || {}; return { name: str(p.name, 16) || 'Jemand', color: COLORS.includes(p.color) ? p.color : 'braun', fig: figOk(p.fig), paypal: /^[A-Za-z0-9]{1,20}$/.test(p.paypal) ? p.paypal : '' }; };
   const locks = {};
   const write = (key, f) => (locks[key] = (locks[key] || Promise.resolve()).then(f, f)); // nie zwei Schreibvorgänge zugleich pro Dokument
   const saveErr = (e) => { console.warn(e); err(e?.code === 'invalid_argument' ? 'Du darfst hier nur zusehen. Lass dich als Bearbeiter einladen.' : e?.code === 'quota_exceeded' ? 'Der Speicher ist voll' : 'Speichern hat nicht geklappt. Versuch es noch mal.'); };
@@ -74,7 +75,7 @@ export function openSocket() {
   // ---------- Tisch: Wirt ----------
   const minOf = () => Math.max(GAMES[T.game].min, GAMES[T.game].modes[T.mode].min || 0);
   const pub = () => ({ id: T.id, game: T.game, mode: T.mode, stake: T.stake, solo: T.solo, state: T.state, host: T.seats[0]?.uid, max: T.solo ? 1 : GAMES[T.game].max, min: minOf(),
-    seats: T.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : player(s.uid).name, color: s.bot ? 'braun' : player(s.uid).color, ready: !!s.ready, bot: !!s.bot, gone: !!s.gone, online: !!s.bot || s.uid === uid || isOn(s.uid) })) });
+    seats: T.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : player(s.uid).name, color: s.bot ? 'braun' : player(s.uid).color, fig: s.bot ? '' : player(s.uid).fig, ready: !!s.ready, bot: !!s.bot, gone: !!s.gone, online: !!s.bot || s.uid === uid || isOn(s.uid) })) });
   const fresh = (p) => Date.now() - (beats.get(p.peer)?.at ?? Date.now()) < STALE;
   const beats = new Map();
   const beat = (ps) => { for (const p of ps) { const b = beats.get(p.peer), v = p.presence.hb; if (!b || b.v !== v) beats.set(p.peer, { v, at: Date.now() }); } };
@@ -291,7 +292,7 @@ export function openSocket() {
     const name = cur ? cur.name : String(m.name ?? '').replace(/\s+/g, ' ').trim();
     if (name.length < 2 || name.length > 16) throw 'Dein Name braucht 2 bis 16 Zeichen';
     if (!cur && Object.entries(D.players).some(([u, p]) => u !== uid && str(p.name, 16).toLowerCase() === name.toLowerCase())) throw 'Den Namen gibt es schon';
-    return { name, color: COLORS.includes(m.color) ? m.color : 'tomate', paypal: cleanPaypal(m.paypal) };
+    return { name, color: COLORS.includes(m.color) ? m.color : 'tomate', fig: figOk(m.fig), paypal: cleanPaypal(m.paypal) };
   }
   const H = {
     auth() { if (D.players[uid]) enter(); else out({ t: 'noauth' }); },

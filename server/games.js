@@ -7,6 +7,7 @@ import * as R from '../shared/rampe.js';
 import * as S from '../shared/blech.js';
 import * as V from '../shared/reversi.js';
 import * as C from '../shared/becher.js';
+import * as H from '../shared/haus.js';
 import * as L from '../shared/ludo.js';
 
 const int = (v, max) => Number.isInteger(v) && Math.abs(v) <= max;
@@ -487,4 +488,154 @@ export class Ludo {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.endTimer); }
 }
 
-export const GAMES = { golf: Golf, kicker: Kicker, ludo: Ludo, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };
+// Häuserhai: ein Zug besteht aus Schritten, S.ph sagt, worauf gewartet wird.
+export class Haus {
+  static modes = H.HAUS_MODES; static min = 2; static max = 4; static bots = 3;
+  constructor(o) {
+    Object.assign(this, o);
+    this.m = H.HAUS_MODES[this.mode]; this.bots ||= []; this.dice ||= dice; this.rnd ||= Math.random;
+    const n = this.n, first = this.first % n;
+    // Wer später dran ist, startet mit etwas mehr Geld
+    this.S = { cash: Array.from({ length: n }, (_, p) => H.START_CASH + ((p - first + n) % n) * 100), at: Array(n).fill(0), own: H.BOARD.map(() => -1), h: H.BOARD.map(() => 0), jail: Array(n).fill(0), out: Array(n).fill(false), turn: first, ph: 'roll', round: 1, item: -1, bids: null, again: false };
+    this.start = first; this.deck = []; this.busy = Date.now() + 700; this.wait('roll');
+  }
+  auto(p) { return this.bots.includes(p); }
+  say(d) { const S = this.S; this.busy = Math.max(this.busy, Date.now()) + H.evMs(d); this.deadline = 0; this.emit({ ...d, ...this.state() }); this.check(S); }
+  check(S) { if (this.over) return; const p = S.turn; for (const q of [p, ...S.cash.keys()]) if (!S.out[q] && H.net(S, q) >= this.m.goal) { this.win([q], `Vermögen ${H.usd(H.net(S, q))}`); return; } }
+  wait(ph) { // auf die nächste Eingabe warten
+    if (this.over) return;
+    const S = this.S, w = Math.max(0, this.busy - Date.now()), all = ph === 'bids', bot = !all && this.auto(S.turn), t = { roll: 25, buy: 20, jail: 15, offer: 30, bids: 20, pick: 25, debt: 40 }[ph] * 1000;
+    S.ph = ph; clearTimeout(this.timer); this.deadline = Date.now() + w + t;
+    if (all) { clearTimeout(this.botT); this.botT = setTimeout(() => this.botBids(), w + 1100); }
+    this.timer = setTimeout(() => this.act(), w + (bot ? 650 : t + 400));
+    this.emit({ k: 'ph', ...this.state() });
+  }
+  botBids() { const S = this.S; if (this.over || this.paused || S.ph !== 'bids') return; for (const p of S.cash.keys()) if (this.auto(p) && S.ph === 'bids' && S.bids[p] === -2) this.bid(p, H.bot.bid(S, p, S.item)); }
+  act() { // Computerzug oder Zeit abgelaufen; für Menschen wird nichts gekauft und nichts gebaut
+    if (this.over || this.paused) return;
+    const S = this.S, p = S.turn, b = this.auto(p);
+    if (S.ph === 'roll') { const i = b ? H.bot.build(S, p) : -1; if (i >= 0) this.build(p, i); else this.roll(); }
+    else if (S.ph === 'buy') this.buy(b && H.bot.buy(S, p, S.at[p]));
+    else if (S.ph === 'jail') this.bail(b && S.cash[p] > 450);
+    else if (S.ph === 'offer') this.offer(b ? H.bot.offer(S, p) : -1);
+    else if (S.ph === 'bids') { for (const q of S.cash.keys()) if (S.ph === 'bids' && S.bids[q] === -2) this.bid(q, this.auto(q) ? H.bot.bid(S, q, S.item) : -1); }
+    else if (S.ph === 'pick') this.pick(b ? H.bot.pick(S, p, S.item, S.bids) : -1);
+    else if (S.ph === 'debt') this.sell(p, H.bot.sell(S, p));
+  }
+  input(p, d) {
+    const S = this.S, i = d.i;
+    if (this.over || this.paused || S.out[p] || Date.now() < this.busy - 250) return;
+    if (d.k === 'bid') { if (S.ph === 'bids' && S.bids[p] === -2 && (i === -1 || (Number.isInteger(i) && S.own[i] === p && H.canSwap(S, i)))) this.bid(p, i); return; }
+    if (p !== S.turn) return;
+    if (d.k === 'roll' && S.ph === 'roll') this.roll();
+    else if (d.k === 'buy' && S.ph === 'buy') this.buy(d.on === true);
+    else if (d.k === 'bail' && S.ph === 'jail') this.bail(d.on === true);
+    else if (d.k === 'offer' && S.ph === 'offer') { if (i === -1 || (Number.isInteger(i) && S.own[i] === p && H.canSwap(S, i))) this.offer(i); }
+    else if (d.k === 'pick' && S.ph === 'pick') { if (i === -1 || (Number.isInteger(i) && S.bids[i] >= 0)) this.pick(i); }
+    else if (d.k === 'build' && S.ph === 'roll' && Number.isInteger(i) && H.canBuild(S, p, i)) this.build(p, i);
+    else if (d.k === 'sell' && (S.ph === 'roll' || S.ph === 'debt') && Number.isInteger(i) && H.sellPrice(S, p, i) > 0) this.sell(p, i);
+  }
+  roll() {
+    const S = this.S, p = S.turn, r = this.dice(); S.again = r === 6;
+    const pass = this.go(p, r); this.say({ k: 'roll', p, n: r, steps: r, pass }); if (!this.over) this.land();
+  }
+  go(p, steps) { const S = this.S, to = S.at[p] + steps, pass = to >= H.N; S.at[p] = (to + H.N) % H.N; if (pass) S.cash[p] += H.SALARY; return pass; }
+  land(depth = 0) {
+    const S = this.S, p = S.turn, i = S.at[p], f = H.BOARD[i], o = S.own[i];
+    if (f.price && o < 0) { if (S.cash[p] >= f.price) { this.wait('buy'); return; } }
+    else if (f.price && o !== p) { const c = H.rent(S, i); S.cash[p] -= c; S.cash[o] += c; this.say({ k: 'rent', p, to: o, i, c }); }
+    else if (f.t === 'knast') { this.jail(p); return; }
+    else if (f.t === 'tausch') { if (H.mine(S, p).some((k) => H.canSwap(S, k)) && S.own.some((q, k) => q >= 0 && q !== p && H.canSwap(S, k))) { this.wait('offer'); return; } }
+    else if (f.t === 'karte' && depth < 3) { this.card(p, depth); return; }
+    this.settle();
+  }
+  jail(p) { const S = this.S; S.at[p] = H.JAIL_AT; S.jail[p] = 3; S.again = false; this.say({ k: 'jail', p }); if (this.over) return; if (S.cash[p] >= H.BAIL) this.wait('jail'); else this.end(); }
+  bail(yes) { const S = this.S, p = S.turn; if (yes) { S.jail[p] = 0; S.cash[p] -= H.BAIL; this.say({ k: 'cash', p, c: -H.BAIL }); } this.end(); }
+  card(p, depth) {
+    const S = this.S; if (!this.deck.length) { this.deck = H.CARDS.map((_, i) => i); for (let i = this.deck.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]]; } }
+    const c = this.deck.pop(), e = H.CARDS[c][2], live = [...S.cash.keys()].filter((q) => q !== p && !S.out[q]);
+    let d = 0, steps = 0;
+    if (e.cash) d = e.cash;
+    if (e.tax) d = -Math.max(0, Math.round((S.cash[p] * e.tax) / 10) * 10);
+    if (e.repair) d = -e.repair * S.own.reduce((a, o, i) => a + (o === p ? S.h[i] : 0), 0);
+    if (e.each) { d = e.each * live.length; for (const q of live) S.cash[q] -= e.each; }
+    S.cash[p] += d; this.say({ k: 'card', p, c, d }); if (this.over) return;
+    if (e.jail) { this.jail(p); return; }
+    if (e.step) steps = e.step;
+    if (e.to !== undefined) steps = (e.to - S.at[p] + H.N) % H.N;
+    if (e.free) { for (let k = 1; k < H.N && !steps; k++) { const i = (S.at[p] + k) % H.N; if (H.BOARD[i].price && S.own[i] < 0) steps = k; } }
+    if (steps) { const pass = this.go(p, steps); this.say({ k: 'move', p, steps, pass }); if (this.over) return; this.land(depth + 1); return; }
+    this.settle();
+  }
+  buy(yes) { const S = this.S, p = S.turn, i = S.at[p]; if (yes) { S.cash[p] -= H.BOARD[i].price; S.own[i] = p; this.say({ k: 'buy', p, i }); } this.settle(); }
+  build(p, i) { const S = this.S; S.cash[p] -= H.BOARD[i].house; S.h[i]++; this.say({ k: 'build', p, i }); this.wait('roll'); }
+  sell(p, i) {
+    const S = this.S, c = H.sellPrice(S, p, i), ph = S.ph;
+    S.cash[p] += c; if (S.h[i]) S.h[i]--; else S.own[i] = -1;
+    this.say({ k: 'sell', p, i, c }); if (this.over) return;
+    if (ph === 'debt') this.settle(); else if (H.net(S, p) <= 0) { this.bust(p); this.end(); } else this.wait('roll');
+  }
+  offer(i) { const S = this.S; if (i < 0) { this.end(); return; } S.item = i; S.bids = S.cash.map((_, q) => (q !== S.turn && !S.out[q] && H.mine(S, q).some((k) => H.canSwap(S, k)) ? -2 : -1)); this.wait('bids'); }
+  bid(p, i) { const S = this.S; S.bids[p] = i; if (S.bids.includes(-2)) { this.emit({ k: 'ph', ...this.state() }); return; } if (S.bids.some((b) => b >= 0)) this.wait('pick'); else { this.say({ k: 'nodeal', p: S.turn }); this.end(); } }
+  pick(o) { const S = this.S, p = S.turn; if (o >= 0) { const a = S.item, b = S.bids[o]; S.own[a] = o; S.own[b] = p; S.cash[p] += H.BONUS; S.cash[o] += H.BONUS; S.item = -1; S.bids = null; this.say({ k: 'deal', p, o, a, b }); } this.end(); }
+  // Nach jedem Schritt: Wer unter −500 $ liegt, muss verkaufen; reicht das nicht, ist er pleite.
+  settle() {
+    if (this.over) return;
+    const S = this.S, p = S.turn;
+    for (const q of S.cash.keys()) if (!S.out[q] && q !== p) { // kann nur durch Geburtstagsgeschenke passieren: dann wird das Günstigste verkauft
+      for (let i; S.cash[q] < H.FLOOR && (i = H.bot.sell(S, q)) >= 0 && !this.over;) { const c = H.sellPrice(S, q, i); S.cash[q] += c; if (S.h[i]) S.h[i]--; else S.own[i] = -1; this.say({ k: 'sell', p: q, i, c }); }
+      if (!this.over && (S.cash[q] < H.FLOOR || H.net(S, q) <= 0)) this.bust(q);
+    }
+    if (this.over) return;
+    if (H.net(S, p) <= 0) this.bust(p);
+    else if (S.cash[p] < H.FLOOR) { if (H.bot.sell(S, p) >= 0) { this.wait('debt'); return; } this.bust(p); }
+    this.end();
+  }
+  bust(p) {
+    const S = this.S; S.out[p] = true; S.jail[p] = 0; S.own.forEach((o, i) => { if (o === p) { S.own[i] = -1; S.h[i] = 0; } });
+    if (S.turn === p) S.again = false;
+    this.say({ k: 'out', p });
+    const live = [...S.cash.keys()].filter((q) => !S.out[q]); if (live.length <= 1 && !this.over) this.win(live, 'alle anderen pleite');
+  }
+  end() {
+    if (this.over) return;
+    const S = this.S, n = this.n; S.item = -1; S.bids = null;
+    if (S.again && !S.out[S.turn] && !S.jail[S.turn]) { S.again = false; this.wait('roll'); return; }
+    S.again = false;
+    for (;;) {
+      S.turn = (S.turn + 1) % n;
+      if (S.turn === this.start) { if (this.m.rounds && S.round >= this.m.rounds) { this.count(); return; } S.round++; }
+      if (S.out[S.turn]) continue;
+      if (!S.jail[S.turn]) break;
+      S.jail[S.turn]--; this.say({ k: 'sit', p: S.turn, left: S.jail[S.turn] }); // eine Runde ausgesetzt
+      this.busy += 900;
+      if (S.jail[S.turn] && S.cash[S.turn] >= H.BAIL) { this.wait('jail'); return; }
+    }
+    this.wait('roll');
+  }
+  count() { const S = this.S, v = S.cash.map((_, p) => (S.out[p] ? -1e9 : H.net(S, p))), max = Math.max(...v); this.win([...v.keys()].filter((p) => v[p] === max), `${this.m.rounds} Runden vorbei, ${H.usd(max)}`); }
+  scores() { return this.S.cash.map((_, p) => (this.S.out[p] ? 'pleite' : H.usd(H.net(this.S, p)))); }
+  win(winners, reason) {
+    if (this.over) return;
+    this.stop(); this.deadline = 0; this.res = { winners, scores: this.scores(), reason };
+    this.emit({ k: 'ph', ...this.state(), ph: 'ende' });
+    this.endTimer = setTimeout(() => this.done(), Math.max(0, this.busy - Date.now()) + 1200);
+  }
+  done() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
+  forfeit(p) {
+    if (this.res) { this.done(); return; }
+    if (this.over || this.S.out[p]) return;
+    const S = this.S, turn = S.turn === p, ph = S.ph;
+    S.out[p] = true; const live = [...S.cash.keys()].filter((q) => !S.out[q]);
+    if (live.length <= 1) { this.stop(); this.finish({ winners: live, scores: this.scores(), reason: 'aufgegeben' }); return; }
+    S.out[p] = false; this.bust(p); if (this.over) return;
+    if (turn) this.end(); else if (ph === 'bids' && S.bids[p] === -2) this.bid(p, -1); else if (S.bids && S.bids[p] >= 0) { S.bids[p] = -1; if (ph === 'pick' && !S.bids.some((b) => b >= 0)) this.end(); else this.wait(ph); } else this.wait(ph);
+  }
+  state() { return { ...this.S, cash: [...this.S.cash], at: [...this.S.at], own: [...this.S.own], h: [...this.S.h], jail: [...this.S.jail], out: [...this.S.out], bids: this.S.bids && [...this.S.bids], deadline: this.deadline || 0 }; }
+  snap() { return this.state(); }
+  pause() { if (this.over) return; clearTimeout(this.timer); clearTimeout(this.botT); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.wait(this.S.ph); }
+  stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botT); clearTimeout(this.endTimer); }
+}
+
+export const GAMES = { golf: Golf, kicker: Kicker, ludo: Ludo, haus: Haus, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };

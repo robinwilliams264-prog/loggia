@@ -1,17 +1,18 @@
-import { h, cap, capSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
+import { h, cap, capSVG, avatarSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
-import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
+import { FIGS, FIG_KEYS, figOf } from './figs.js';
+import haus from './games/haus.js'; import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
 import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
-const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo };
+const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo, haus };
 const EMOTES = ['Stark!', 'Uff.', 'Glück!', 'Zitterst du?', 'Revanche!', 'Prost!'];
 const app = document.getElementById('app'), netEl = document.getElementById('net');
 const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
 const user = (id) => S.lobby?.users.find((u) => u.id === id) || { name: '?', color: 'braun', balance: 0 };
-const letter = (n) => [...n][0]?.toUpperCase() || '?';
 // Level: 10 Punkte je Spiel, 25 je Sieg; jedes Level braucht etwas mehr.
 const level = (u) => { const xp = (u.played || 0) * 10 + (u.won || 0) * 25; let l = 1, need = 40; let r = xp; while (r >= need) { r -= need; l++; need += 25; } return { l, r, need }; };
-const face = (u, size = 36) => cap(u.color, letter(u.name), size);
+const fig = (u) => figOf(u.fig, u.id || u.uid || u.name), avatar = (color, f, size) => h('span', { class: 'capw', svg: avatarSVG(color, f, size) });
+const face = (u, size = 36) => avatar(u.color, fig(u), size);
 
 // Einladungslink: #t=Tisch oder #c=Code
 const readHash = () => { const q = new URLSearchParams(location.hash.slice(1)); if (q.get('t')) S.wish = q.get('t'); if (q.get('c')) S.code = q.get('c'); if (location.hash) history.replaceState(null, '', location.pathname); };
@@ -69,25 +70,29 @@ let mode = null;
 function gate() {
   if (ARTIFACT) mode = 'register';
   mode ??= S.code || !mem.name ? 'register' : 'login';
-  const reg = mode === 'register', colors = Object.keys(COLORS); let color = colors[Math.floor(Math.random() * colors.length)];
+  const reg = mode === 'register', colors = Object.keys(COLORS); let color = colors[Math.floor(Math.random() * colors.length)], who = FIG_KEYS[Math.floor(Math.random() * FIG_KEYS.length)];
   const f = h('form', { onsubmit: (e) => {
     e.preventDefault(); const d = Object.fromEntries(new FormData(f)); mem.name = d.name; e.submitter && (e.submitter.disabled = true);
-    send(reg ? { t: 'register', ...d, color, adult: d.adult === 'on' } : { t: 'login', ...d });
+    send(reg ? { t: 'register', ...d, color, fig: who, adult: d.adult === 'on' } : { t: 'login', ...d });
   } },
   field('Name', { name: 'name', required: true, minlength: 2, maxlength: 16, autocomplete: 'username', value: reg ? '' : mem.name || '' }),
   !ARTIFACT && field('PIN', { name: 'pin', type: 'password', required: true, minlength: 4, maxlength: 64, autocomplete: reg ? 'new-password' : 'current-password' }, reg ? 'Mindestens 4 Zeichen. Damit meldest du dich auf anderen Geräten an.' : null),
   reg && !ARTIFACT && field('Einladungscode', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'none', value: S.code || '' }, 'Steht im Einladungslink deiner Freunde.'),
   reg && field('PayPal.Me-Name (freiwillig)', { name: 'paypal', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' }, 'Damit Freunde dir Gewinne direkt schicken können.'),
-  reg && colorPick(color, (c) => { color = c; }),
+  reg && charPick(who, color, (f, c) => { who = f; color = c; }),
   reg && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'adult', required: true }), h('span', {}, 'Ich bin mindestens 18')),
   h('button', { class: 'pri' }, reg ? 'Mitspielen' : 'Anmelden'));
   return h('main', { class: 'gate' }, h('div', { class: 'logo', svg: capSVG('gelb', 'L', 92) }), h('h1', {}, 'Loggia'), h('p', {}, 'Minispiele unter Freunden, jeder am eigenen Handy.'), f,
     !ARTIFACT && h('button', { class: 'link', onclick: () => { mode = reg ? 'login' : 'register'; renderAll(); } }, reg ? 'Ich habe schon ein Konto' : 'Neu hier? Konto anlegen'));
 }
 const field = (label, attrs, hint) => h('label', { class: 'field' }, h('span', {}, label), h('input', attrs), hint && h('small', {}, hint));
-function colorPick(cur, set) {
-  const box = h('div', { class: 'colors', role: 'radiogroup', 'aria-label': 'Farbe deines Korkens' }, Object.keys(COLORS).map((c) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(c === cur), 'aria-label': c, svg: capSVG(c, '', 38), onclick: (e) => { set(c); for (const b of box.children) b.setAttribute('aria-checked', String(b === e.currentTarget)); fx('tap'); } })));
-  return h('div', { class: 'field' }, h('span', {}, 'Dein Kronkorken'), box);
+// Charakter und Farbe wählen, oben die große Vorschau
+function charPick(cur, col, set) {
+  const big = h('div', { class: 'cbig' }), nm = h('b', {}), pick = (box, el) => { for (const b of box.children) b.setAttribute('aria-checked', String(b === el)); };
+  const show = () => { big.replaceChildren(avatar(col, cur, 128)); nm.textContent = FIGS[cur][0]; set(cur, col); };
+  const figs = h('div', { class: 'cgrid', role: 'radiogroup', 'aria-label': 'Dein Charakter' }, FIG_KEYS.map((k) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), 'aria-label': FIGS[k][0], svg: avatarSVG('#d9cde6', k, 60), onclick: (e) => { cur = k; pick(figs, e.currentTarget); show(); fx('sink'); } })));
+  const cols = h('div', { class: 'colors', role: 'radiogroup', 'aria-label': 'Deine Farbe' }, Object.keys(COLORS).map((c) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(c === col), 'aria-label': c, style: `--k:${COLORS[c]}`, onclick: (e) => { col = c; pick(cols, e.currentTarget); show(); fx('tap'); } })));
+  show(); return h('div', { class: 'field chars' }, h('span', {}, 'Dein Charakter'), h('div', { class: 'cprev' }, big, nm, cols), figs);
 }
 
 // ---------- Rahmen ----------
@@ -191,7 +196,7 @@ function roomView() {
     h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}. ${m.modes[r.mode].info}`)),
     h('div', { class: 'rbody' },
       r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. ${team ? 'Das Gewinnerteam teilt sich alles.' : 'Wer gewinnt, bekommt alles.'}`))),
-      h('ul', { class: 'list seats' }, r.seats.map((s, i) => h('li', {}, face(s, 44), h('b', { class: 'grow' }, s.name + (s.uid === S.me ? ' (du)' : ''), team && h('small', { class: 'tm' }, `Team ${i % 2 ? 2 : 1}`)), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
+      h('ul', { class: 'seats n' + r.max }, r.seats.map((s, i) => h('li', { class: s.ready ? 'ok' : '' }, face(s, 78), h('b', {}, s.name + (s.uid === S.me ? ' (du)' : '')), team && h('small', { class: 'tm' }, `Team ${i % 2 ? 2 : 1}`), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
         Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
       empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
@@ -209,21 +214,24 @@ function startGame(m) {
   document.querySelector('dialog')?.close();
   const r = m.room, pal = Object.keys(COLORS), colors = [];
   for (const s of r.seats) colors.push(colors.includes(s.color) ? pal.find((c) => !colors.includes(c) && !r.seats.some((x) => x.color === c)) : s.color);
+  const BOTS = ['roboter', 'alien', 'astro']; let nb = 0; const figs = r.seats.map((s) => (s.bot ? BOTS[nb++ % 3] : fig(s)));
   const names = r.seats.map((s) => s.name), box = h('div', { class: 'field-box' }), ctl = h('div', { class: 'ctl' }), st = h('p', { class: 'status' }), clock = h('span', { class: 'clock' }), aw = h('div', { class: 'away', hidden: true });
-  const chips = r.seats.map((s, i) => h('div', { class: 'chip' }, cap(colors[i], letter(s.name), 34), h('span', { class: 'nm' }, s.uid === S.me ? 'Du' : s.name), h('b', {}, '')));
+  const chips = r.seats.map((s, i) => h('div', { class: 'chip' }, avatar(colors[i], figs[i], 40), h('span', { class: 'nm' }, s.uid === S.me ? 'Du' : s.name), h('b', {}, '')));
   const emo = h('div', { class: 'emos', hidden: true }, EMOTES.map((e, i) => h('button', { onclick: () => { send({ t: 'emote', e: i }); emo.hidden = true; } }, e)));
   const root = h('div', { class: 'game' },
     h('div', { class: 'gtop' }, h('button', { class: 'ghost', 'aria-label': 'Spiel verlassen', onclick: quit }, '✕'), h('div', { class: 'chips n' + chips.length }, chips), h('div', { class: 'gpot' }, r.stake ? cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 42) : null, clock)),
     st, box, ctl, h('div', { class: 'gbot' }, !r.solo && h('button', { class: 'ghost', onclick: () => { emo.hidden = !emo.hidden; } }, 'Zuruf'), emo), aw);
+  if (!m.snap.again && r.seats.length > 1) { const vs = h('div', { class: 'vs n' + r.seats.length, 'aria-hidden': 'true' }, r.seats.map((s, i) => [i ? h('i', {}, r.seats.length === 2 ? 'VS' : '') : null, h('div', { style: `animation-delay:${i * 0.07}s` }, avatar(colors[i], figs[i], r.seats.length === 2 ? 112 : 84), h('b', {}, s.uid === S.me ? 'Du' : s.name))])); root.append(vs); setTimeout(() => vs.remove(), 1500); }
   app.replaceChildren(root);
   let deadline = 0, raf, last = performance.now(), noteT;
   const status = (t) => { st.textContent = t; };
   const g = S.game = {
+    look: r.seats.map((s, i) => [colors[i], figs[i]]),
     away: null, timer(d) { deadline = d; if (!d) clock.textContent = ''; },
     say(uid, t) { const i = r.seats.findIndex((s) => s.uid === uid); if (i < 0) return; chips[i].querySelector('.bub')?.remove(); const b = h('span', { class: 'bub' }, t); chips[i].append(b); setTimeout(() => b.remove(), 2400); fx('tap'); },
     stop() { cancelAnimationFrame(raf); clearTimeout(noteT); g.v.destroy(); },
   };
-  g.v = new VIEWS[r.game]({ box, mode: r.mode, seat: m.seat, names, colors, letters: names.map(letter), now, send: (d) => send({ t: 'in', d }), status,
+  g.v = new VIEWS[r.game]({ box, mode: r.mode, seat: m.seat, names, colors, letters: figs, figs, now, send: (d) => send({ t: 'in', d }), status,
     note(t) { status(t); }, controls: (...e) => ctl.replaceChildren(...e),
     setScores(s) { s.forEach((v, i) => { const b = chips[i].querySelector('b'); if (b.textContent !== String(v)) b.textContent = v; }); },
     setTurn(i) { chips.forEach((c, k) => c.classList.toggle('turn', k === i)); }, setTimer: (d) => g.timer(d),
@@ -252,9 +260,9 @@ function showResult(m) {
   fx(m.cancelled || draw ? 'tap' : won ? 'win' : 'lose');
   const pay = h('div', { class: 'payslot' }), names = m.winners.map((u) => user(u).name).join(' und ');
   const el = h('div', { class: 'result ' + (won && !draw ? 'won' : '') }, won && !draw && !m.cancelled ? h('div', { class: 'rain', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, k) => h('i', { style: `left:${(k * 61) % 100}%;animation-delay:${(k % 8) * 0.13}s`, svg: capSVG(Object.keys(COLORS)[k % 8], '', 22 + (k % 3) * 9) }))) : null,
-    h('div', { class: 'rbox' }, m.stake && !m.cancelled && cents ? h('div', { class: 'bigcap', svg: capSVG(cents > 0 ? 'gelb' : '#6b5f80', euro(cents, true).replace(' ', '').replace(',00', ''), 150) }) : null,
+    h('div', { class: 'rbox' }, !(m.stake && cents) && !m.cancelled && S.game?.look ? h('div', { class: 'champ' }, (draw ? m.uids.map((_, k) => k) : m.winSeats || [i]).filter((k) => S.game.look[k]).map((k) => avatar(...S.game.look[k], draw ? 84 : 128))) : null, m.stake && !m.cancelled && cents ? h('div', { class: 'bigcap', svg: capSVG(cents > 0 ? 'gelb' : '#6b5f80', euro(cents, true).replace(' ', '').replace(',00', ''), 150) }) : null,
       h('h1', {}, title), h('p', {}, m.cancelled ? 'Niemand zahlt etwas.' : solo && !bot ? `${m.scores[i]} ${m.game === 'golf' ? 'Schläge' : 'Punkte'}` : draw ? 'Jeder behält seinen Einsatz.' : m.reason === 'aufgegeben' && won ? 'Die Gegenseite hat aufgegeben.' : `${bot ? (won ? (m.winners.length > 1 ? 'Dein Team' : 'Du') : m.winners.length > 1 ? 'Das andere Team' : m.uids.length > 2 ? `Computer ${m.winSeats?.[0] ?? ''}`.trim() : 'Der Übungsgegner') : won && m.winners.length === 1 ? 'Du' : names}: ${m.reason}.`),
-      m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', {}, h('span', {}, u === 'bot' ? (m.uids.length > 2 ? `Computer ${k}` : 'Übungsgegner') : user(u).name), h('b', {}, m.scores[k])))),
+      m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', { class: (m.winSeats || []).includes(k) && !draw ? 'top1' : '' }, S.game?.look?.[k] && avatar(...S.game.look[k], 34), h('span', { class: 'grow' }, u === 'bot' ? (m.uids.length > 2 ? `Computer ${k}` : 'Übungsgegner') : user(u).name), h('b', {}, m.scores[k])))),
       pay,
       h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
       h('button', { class: 'sec', onclick: () => { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); } }, 'Zurück zur Loggia')));
@@ -316,12 +324,12 @@ function chatTab() {
 function appendChat(c) { const l = document.getElementById('log'); if (!l) return; l.querySelector('.none')?.remove(); l.append(line(c)); scrollChat(); }
 const scrollChat = () => { const l = document.getElementById('log'); if (l) l.scrollTop = l.scrollHeight; };
 function profil() {
-  const me = user(S.me); let color = me.color;
+  const me = user(S.me); let color = me.color, who = fig(me);
   const pp = h('input', { value: me.paypal || '', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' });
   const limit = h('input', { inputmode: 'decimal', placeholder: 'z. B. 10', value: +mem.limit ? String(mem.limit / 100).replace('.', ',') : '', onchange: () => { const v = Math.round(parseFloat(limit.value.replace(',', '.')) * 100); if (v > 0) { mem.limit = v; toast(`Limit: ${euro(v)} pro Abend`); } else { delete mem.limit; limit.value = ''; toast('Kein eigenes Limit'); } } });
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
-  return h('div', {}, h('div', { class: 'who1' }, face(me, 84), h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
-    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, paypal: pp.value }); } }, colorPick(color, (c) => { color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Alle in der Runde sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
+  return h('div', {}, h('div', { class: 'who1' }, h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
+    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who, paypal: pp.value }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Alle in der Runde sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
     h('label', { class: 'field' }, h('span', {}, 'Mein Limit pro Abend'), limit, h('small', {}, 'So viel willst du an einem Abend höchstens verlieren. Leer heißt kein eigenes Limit. Gilt nur auf diesem Gerät.')),
     sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && h('p', { class: 'mut' }, `Einladungscode: ${S.code}`), !ARTIFACT && h('button', { class: 'link', onclick: () => { delete mem.token; send({ t: 'logout', token: S.token }); setTimeout(() => location.reload(), 150); } }, 'Abmelden'));

@@ -28,8 +28,8 @@ export class Store {
   byName(name) { const k = String(name).trim().toLowerCase(); return Object.values(this.d.users).find((u) => u.name.toLowerCase() === k); }
   setPin(u, pin) { u.salt = id(16); u.pin = crypto.scryptSync(pin, u.salt, 32).toString('hex'); }
   checkPin(u, pin) { return crypto.timingSafeEqual(crypto.scryptSync(String(pin), u.salt, 32), Buffer.from(u.pin, 'hex')); }
-  addUser({ name, pin, color, paypal }) {
-    const u = { id: id(), name, color, paypal, tokens: [], played: 0, won: 0 };
+  addUser({ name, pin, color, fig, paypal }) {
+    const u = { id: id(), name, color, fig, paypal, tokens: [], played: 0, won: 0 };
     this.setPin(u, pin);
     this.d.users[u.id] = u;
     this.save();

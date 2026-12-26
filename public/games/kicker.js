@@ -94,7 +94,7 @@ export default class {
       const p = i < 5 ? 0 : 1, sel = (this.pick ? this.pick.i : act ? this.sel : null) === i, k = sel && v ? 7 * Math.hypot(v.vx, v.vy) / MAX_V / Math.hypot(v.vx, v.vy) : 0; // gespannt: Korken weicht zurück
       if (act && p === this.seat && !this.pick) { c.strokeStyle = `rgba(255,255,255,${0.45 + 0.3 * Math.sin(this.t * 5)})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, r + 4, 0, 7); c.stroke(); }
       if (sel && !this.pick) { c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, r + 7, 0, 7); c.stroke(); }
-      up(x - (k ? v.vx * k : 0), y - (k ? v.vy * k : 0), () => drawCap(c, 0, sel ? -2 : 0, r + (sel ? 2 : 0), this.colors[p], this.names[p]?.[0]?.toUpperCase() || ''));
+      up(x - (k ? v.vx * k : 0), y - (k ? v.vy * k : 0), () => drawCap(c, 0, sel ? -2 : 0, r + (sel ? 2 : 0), this.colors[p], this.letters[p]));
     });
     if (v) { // Kraftring um den gewählten Korken
       const [x, y] = this.view[this.pick.i], k = Math.hypot(v.vx, v.vy) / MAX_V, w = Math.atan2(v.vy, v.vx);

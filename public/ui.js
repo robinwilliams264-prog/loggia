@@ -1,3 +1,4 @@
+import { FIGS, figSVG, drawFig } from './figs.js';
 export const COLORS = { tomate: '#e2492f', gelb: '#f5b82e', blau: '#2f62c9', gruen: '#2f8f55', lila: '#7b4fc4', pink: '#e76ba2', tuerkis: '#1b9c9c', braun: '#8a5a36' };
 export const INK = '#2a1f3d';
 export const inkOn = (c) => (c === 'gelb' || c === 'pink' ? INK : '#fff');
@@ -31,8 +32,13 @@ export function capSVG(color, text = '', size = 32) {
   const t = String(text);
   return `<svg class="cap" width="${size}" height="${size}" viewBox="-50 -50 100 100" aria-hidden="true"><path d="${CAP_PATH}" fill="${COLORS[color] || color}"/><circle r="35" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="3"/><text y="${t.length > 3 ? 8 : 14}" text-anchor="middle" font-size="${t.length > 3 ? 23 : t.length > 1 ? 28 : 42}" font-weight="800" fill="${inkOn(color)}">${esc(t)}</text></svg>`;
 }
+// Charakter vor farbiger Scheibe; Ohren und Hüte dürfen über den Rand schauen
+export function avatarSVG(color, fig, size = 36) {
+  const c = COLORS[color] || color, id = 'a' + String(c).slice(1);
+  return `<svg class="cap ava" width="${size}" height="${size}" viewBox="-56 -56 112 112" aria-hidden="true"><defs><radialGradient id="${id}" cx=".35" cy=".25" r=".9"><stop offset="0" stop-color="${tint(c, 0.6)}"/><stop offset=".6" stop-color="${tint(c, 0.12)}"/><stop offset="1" stop-color="${tint(c, -0.25)}"/></radialGradient></defs><circle cy="3" r="50" fill="${c}"/><circle cy="3" r="45" fill="url(#${id})" stroke="#fff" stroke-width="4.5"/><g transform="translate(0 2) scale(.94)">${figSVG(fig)}</g></svg>`;
+}
 export const cap = (color, text, size) => h('span', { class: 'capw', svg: capSVG(color, text, size) });
-const unit = capPoints(1);
+const unit = capPoints(1), faces = new Map();
 export function drawCap(c, x, y, r, color, text = '', rot = 0) {
   c.save(); c.translate(x, y); c.rotate(rot);
   c.beginPath(); unit.forEach(([a, b], i) => (i ? c.lineTo(a * r, b * r) : c.moveTo(a * r, b * r))); c.closePath();
@@ -40,11 +46,15 @@ export function drawCap(c, x, y, r, color, text = '', rot = 0) {
   const col = COLORS[color] || color, g = c.createRadialGradient(-r * 0.4, -r * 0.5, r * 0.1, 0, 0, r * 1.05);
   g.addColorStop(0, tint(col, 0.4)); g.addColorStop(0.45, col); g.addColorStop(1, tint(col, -0.38));
   c.fillStyle = g; c.fill();
-  const f = c.createLinearGradient(-r * 0.5, -r * 0.6, r * 0.5, r * 0.6); f.addColorStop(0, tint(col, -0.12)); f.addColorStop(1, tint(col, 0.2));
+  const f = c.createLinearGradient(-r * 0.5, -r * 0.6, r * 0.5, r * 0.6); if (FIGS[text]) { f.addColorStop(0, tint(col, 0.35)); f.addColorStop(1, tint(col, 0.7)); } else { f.addColorStop(0, tint(col, -0.12)); f.addColorStop(1, tint(col, 0.2)); }
   c.beginPath(); c.arc(0, 0, r * 0.72, 0, 7); c.fillStyle = f; c.fill(); c.lineWidth = r * 0.06; c.strokeStyle = 'rgba(255,255,255,.35)'; c.stroke();
   c.beginPath(); c.ellipse(-r * 0.25, -r * 0.42, r * 0.34, r * 0.15, -0.6, 0, 7); c.fillStyle = 'rgba(255,255,255,.28)'; c.fill();
   c.rotate(rot);
-  if (text) { c.fillStyle = inkOn(color); c.font = `800 ${r * 0.85}px Bricolage, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, r * 0.06); }
+  if (FIGS[text]) { // Gesicht als fertiges Bild zwischenlagern, das spart viel Zeichenarbeit
+    const m = c.getTransform(), px = Math.min(512, Math.max(16, Math.ceil(r * 1.52 * Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) / 12) * 12)), key = text + px;
+    let im = faces.get(key); if (!im) { im = document.createElement('canvas'); im.width = im.height = px; const q = im.getContext('2d'); q.translate(px / 2, px / 2); q.scale(px / 112, px / 112); drawFig(q, text); faces.set(key, im); }
+    c.drawImage(im, -r * 0.76, -r * 0.78, r * 1.52, r * 1.52);
+  } else if (text) { c.fillStyle = inkOn(color); c.font = `800 ${r * 0.85}px Bricolage, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, r * 0.06); }
   c.restore();
 }
 
@@ -108,6 +118,8 @@ const SFX = {
   shot: [(v) => { hiss(near(900), 0.05 + 0.05 * v, 0.2 + 0.25 * v); tone(210, 0.1, 0.15 + 0.2 * v, 'triangle', 90); }, (v) => Math.round(12 + 26 * v), 2],
   putt: [(v) => { hiss(near(2600), 0.03, 0.12 + 0.3 * v); tone(near(700), 0.05, 0.05 + 0.15 * v, 'sine', 480); if (v > 0.6) tone(140, 0.08, 0.25 * v, 'sine', 70); }, (v) => Math.round(9 + 24 * v), 2],
   throw: [(v) => { hiss(500 + 700 * v, 0.16, 0.12 + 0.2 * v); }, (v) => Math.round(10 + 22 * v), 2],
+  coin: [() => { tone(1180, 0.07, 0.14, 'square'); tone(1760, 0.2, 0.12, 'square', 1760, 0.07); }, [14, 30, 22], 3],
+  stamp: [() => { hiss(500, 0.06, 0.5); tone(130, 0.12, 0.4, 'sine', 60); }, 36, 3],
   drop: [() => { tone(440, 0.09, 0.2, 'triangle', 230); hiss(3000, 0.04, 0.15); }, 20, 2],
   bounce: [() => { tone(330, 0.05, 0.08, 'triangle', 220); }, 7, 0],
   sink: [() => { tone(420, 0.09, 0.2, 'sine', 260); tone(620, 0.16, 0.16, 'sine', 640, 0.09); }, [20, 40, 34], 3],
