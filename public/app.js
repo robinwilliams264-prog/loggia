@@ -90,7 +90,7 @@ const field = (label, attrs, hint) => h('label', { class: 'field' }, h('span', {
 function charPick(cur, col, set) {
   const big = h('div', { class: 'cbig' }), nm = h('b', {}), pick = (box, el) => { for (const b of box.children) b.setAttribute('aria-checked', String(b === el)); };
   const show = () => { big.replaceChildren(avatar(col, cur, 128)); nm.textContent = FIGS[cur][0]; set(cur, col); };
-  const figs = h('div', { class: 'cgrid', role: 'radiogroup', 'aria-label': 'Dein Charakter' }, FIG_KEYS.map((k) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), 'aria-label': FIGS[k][0], svg: avatarSVG('#d9cde6', k, 60), onclick: (e) => { cur = k; pick(figs, e.currentTarget); show(); fx('sink'); } })));
+  const figs = h('div', { class: 'cgrid', role: 'radiogroup', 'aria-label': 'Dein Charakter' }, FIG_KEYS.map((k) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(k === cur), 'aria-label': FIGS[k][0], svg: avatarSVG('#d9cde6', k, 60), onclick: (e) => { cur = k; pick(figs, e.currentTarget); show(); fx('sink'); } }, h('small', {}, FIGS[k][0]))));
   const cols = h('div', { class: 'colors', role: 'radiogroup', 'aria-label': 'Deine Farbe' }, Object.keys(COLORS).map((c) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(c === col), 'aria-label': c, style: `--k:${COLORS[c]}`, onclick: (e) => { col = c; pick(cols, e.currentTarget); show(); fx('tap'); } })));
   show(); return h('div', { class: 'field chars' }, h('span', {}, 'Dein Charakter'), h('div', { class: 'cprev' }, big, nm, cols), figs);
 }
