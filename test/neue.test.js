@@ -230,7 +230,7 @@ const f = mk(Ludo, { mode: 'einzeln-lang-stern' }).g, c = Array(7).fill(0); f.st
 
 import * as H from '../shared/haus.js';
 import { Haus } from '../server/games.js';
-test('Highmobilien: Brett, Miete, Bauen, Verkaufen, Tauschen', () => {
+test('Wiehberg: Brett, Miete, Bauen, Verkaufen, Tauschen', () => {
   assert.equal(H.BOARD.length, 28); assert.equal(H.BOARD.filter((f) => f.t === 'stadt').length, 20); assert.equal(H.BOARD.filter((f) => f.t === 'amt').length, 4);
   assert.deepEqual([0, 7, 14, 21].map((i) => H.BOARD[i].t), ['start', 'knast', 'tausch', 'karte']); assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((g) => H.groupOf(g).length), [2, 3, 3, 2, 3, 2, 3, 2]);
   const pr = H.BOARD.filter((f) => f.t === 'stadt').map((f) => f.price); assert.deepEqual(pr, [...pr].sort((a, b) => a - b)); for (let g = 0; g < 8; g++) assert.equal(new Set(H.groupOf(g).map((i) => Math.floor(i / 7))).size, 1); // immer teurer, jede Farbe auf einer Seite
@@ -239,7 +239,7 @@ test('Highmobilien: Brett, Miete, Bauen, Verkaufen, Tauschen', () => {
   assert.equal(H.sellPrice(S, 0, 4), 80); S.h[5] = 3; assert.ok(!H.canBuild(S, 0, 5)); assert.equal(H.rent(S, 5), 260); assert.equal(H.sellPrice(S, 0, 5), 40); assert.equal(H.sellPrice(S, 0, 4), 0); assert.ok(!H.canSwap(S, 4));
   S.own[3] = S.own[11] = 1; assert.equal(H.rent(S, 3), 100); assert.equal(H.net(S, 0), 1000 + 320 + 150); assert.equal(H.sellPrice(S, 1, 4), 0);
 });
-test('Highmobilien: Züge, Gehalt, Extrawurf, Gefängnis, Tauschfeld, Schulden, Pleite, fremde Eingaben, viele Partien', () => {
+test('Wiehberg: Züge, Gehalt, Extrawurf, Gefängnis, Tauschfeld, Schulden, Pleite, fremde Eingaben, viele Partien', () => {
   const game = (o) => { const m = mk(Haus, o); m.g.dice = () => 3; m.go = (p, d) => { m.g.busy = 0; m.g.input(p, d); }; return m; };
   let { ev, g, go } = game({ mode: '3000-30', n: 2 }); assert.deepEqual(g.S.cash, [1000, 1100]);
   go(1, { k: 'roll' }); go(0, { k: 'buy', on: true }); go(0, { k: 'build', i: 1 }); go(0, { k: 'sell', i: '__proto__' }); assert.equal(g.S.at[0], 0);

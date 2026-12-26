@@ -61,7 +61,7 @@ export default class {
     else if (d.k === 'jail') { this.big = { t: 0, s: 'Ab ins Gefängnis!' }; fx('oops', 0.7); this.shake = 0.25; }
     else if (d.k === 'sit') this.status(d.left ? `${nm} sitzt noch ${d.left} ${d.left === 1 ? 'Runde' : 'Runden'}` : `${nm} ${me ? 'bist' : 'ist'} nächste Runde frei`);
     else if (d.k === 'nodeal') this.status('Niemand wollte tauschen');
-    else if (d.k === 'deal') { fx('goal'); this.big = { t: 0, s: 'Getauscht!' }; for (const q of [d.a, d.b]) { const [a, b] = mid(q); this.sp.add(a, b, 24, ['#ffd23f', '#fff'], 150); } this.status(`${BOARD[d.a].name} gegen ${BOARD[d.b].name}, je ${usd(BONUS)} dazu`); }
+    else if (d.k === 'deal') { fx('goal'); this.big = { t: 0, s: 'Getauscht!' }; for (const q of [d.a, d.b]) { const [a, b] = mid(q); this.sp.add(a, b, 24, ['#ffd23f', '#fff'], 150); } this.status(`${BOARD[d.a].kurz} gegen ${BOARD[d.b].kurz}, je ${usd(BONUS)} dazu`); }
     else if (d.k === 'out') { fx('crash', 0.9); this.shake = 0.35; this.big = { t: 0, s: me ? 'Du bist pleite!' : `${nm} ist pleite!` }; }
     else if (d.k === 'roll' && !me) this.status(`${nm} würfelt`);
   }
@@ -79,9 +79,9 @@ export default class {
       else { add('Würfeln', () => this.roll(), 'on'); const b = v.own.some((_, k) => canBuild(v, me, k)); this.status(b ? 'Du kannst bauen: Tipp auf ein leuchtendes Feld' : 'Du bist dran'); }
     } else if (this.can('buy')) { const k = v.at[me]; add(h('span', {}, 'Kaufen', h('small', {}, usd(BOARD[k].price))), S({ k: 'buy', on: true }), 'on'); add('Nicht kaufen', S({ k: 'buy', on: false })); this.status(`${BOARD[k].name} ist noch frei`); }
     else if (this.can('jail')) { add(h('span', {}, 'Freikaufen', h('small', {}, usd(BAIL))), S({ k: 'bail', on: true }), 'on'); add('Absitzen', S({ k: 'bail', on: false })); this.status(`Noch ${v.jail[me]} ${v.jail[me] === 1 ? 'Runde' : 'Runden'}. Freikaufen: nächste Runde wieder frei.`); }
-    else if (this.can('offer')) { const ok = own && canSwap(v, i); if (ok) add(`${f.name} anbieten`, S({ k: 'offer', i }), 'on'); add('Nichts tauschen', S({ k: 'offer', i: -1 })); this.status(ok ? `Klappt der Tausch, bekommt ihr beide ${usd(BONUS)}` : 'Tauschfeld: Tipp auf ein Grundstück, das du anbieten willst'); }
-    else if (this.can('bids')) { const ok = own && canSwap(v, i); if (ok) add(`${f.name} bieten`, S({ k: 'bid', i }), 'on'); add('Ablehnen', S({ k: 'bid', i: -1 })); this.status(`${this.names[v.turn]} bietet ${BOARD[v.item].name}. ${ok ? `Dafür gibst du ${f.name}.` : 'Tipp auf dein Gegenangebot.'}`); }
-    else if (this.can('pick')) { v.bids.forEach((b, o) => { if (b >= 0) add(h('span', {}, BOARD[b].name, h('small', {}, 'von ' + this.names[o])), S({ k: 'pick', i: o }), 'on'); }); add('Keins', S({ k: 'pick', i: -1 })); this.status(`Was nimmst du für ${BOARD[v.item].name}?`); }
+    else if (this.can('offer')) { const ok = own && canSwap(v, i); if (ok) add(`${f.kurz} anbieten`, S({ k: 'offer', i }), 'on'); add('Nichts tauschen', S({ k: 'offer', i: -1 })); this.status(ok ? `Klappt der Tausch, bekommt ihr beide ${usd(BONUS)}` : 'Flohmarkt: Tipp auf ein Feld, das du tauschen willst'); }
+    else if (this.can('bids')) { const ok = own && canSwap(v, i); if (ok) add(`${f.kurz} bieten`, S({ k: 'bid', i }), 'on'); add('Ablehnen', S({ k: 'bid', i: -1 })); this.status(`${this.names[v.turn]} bietet ${BOARD[v.item].kurz}. ${ok ? `Dafür gibst du ${f.kurz}.` : 'Tipp auf dein Gegenangebot.'}`); }
+    else if (this.can('pick')) { v.bids.forEach((b, o) => { if (b >= 0) add(h('span', {}, BOARD[b].kurz, h('small', {}, 'von ' + this.names[o])), S({ k: 'pick', i: o }), 'on'); }); add('Keins', S({ k: 'pick', i: -1 })); this.status(`Was nimmst du für ${BOARD[v.item].name}?`); }
     else if (!this.an && !this.tw && !this.queue.length) this.status(v.ph === 'ende' ? '' : v.out[me] ? 'Du bist pleite und schaust zu' : v.ph === 'bids' ? 'Warten auf Gegenangebote' : v.turn === me ? '' : `${this.names[v.turn]} ${{ buy: `überlegt bei ${BOARD[v.at[v.turn]].name}`, jail: 'sitzt im Gefängnis', offer: 'überlegt, was zu tauschen ist', pick: 'sieht sich die Angebote an', debt: 'muss verkaufen' }[v.ph] || 'ist dran'}`);
     const key = B.map((b) => b.textContent + b.className + b.disabled).join('|'); if (key !== this.ck) { this.ck = key; this.controls(h('div', { class: 'hausctl' }, B)); }
   }
@@ -161,21 +161,21 @@ export default class {
       const d = a.d, [t, s] = CARDS[d.c], u = cl(a.t / 0.45), back = u < 0.5, sx = Math.abs(Math.cos(u * Math.PI)); if (!back && !a.flip) { a.flip = true; const e = CARDS[d.c][2], good = d.d > 0 || e.free || (e.to === 0); fx(good ? 'coin' : d.d < 0 || e.jail ? 'oops' : 'drop', 0.6); if (d.d) this.float((d.d > 0 ? '+' : '') + usd(d.d), CX, 366, d.d > 0 ? '#8ff0b0' : '#ff9a86'); }
       c.save(); c.translate(CX, 268); c.scale(Math.max(0.03, sx), 1); c.rotate(-0.03); c.fillStyle = 'rgba(0,0,0,.35)'; rr(c, -88, -62, 180, 134, 16); c.fill();
       c.fillStyle = back ? lin(c, -90, -66, 90, 66, '#ff9d5c', '#c2527a') : '#fffaf0'; rr(c, -92, -68, 184, 134, 16); c.fill(); c.strokeStyle = back ? '#fff' : '#ff9d5c'; c.lineWidth = 4; rr(c, -86, -62, 172, 122, 11); c.stroke();
-      if (back) txt(c, '?', 0, 4, 76, '#fff', 800); else { txt(c, 'EREIGNIS', 0, -42, 11, '#c2527a', 800); txt(c, t, 0, -12, 24, INK, 800, 'center', 160); txt(c, s, 0, 20, 13.5, '#4d4260', 600, 'center', 162); } c.restore(); return;
+      if (back) txt(c, '?', 0, 4, 76, '#fff', 800); else { txt(c, 'EREIGNIS', 0, -42, 11, '#c2527a', 800); txt(c, t, 0, -12, 24, INK, 800, 'center', 160); const wd = s.split(' '), k = s.length > 24 ? Math.ceil(wd.length / 2) : wd.length; txt(c, wd.slice(0, k).join(' '), 0, k < wd.length ? 15 : 20, 13.5, '#4d4260', 600, 'center', 162); txt(c, wd.slice(k).join(' '), 0, 32, 13.5, '#4d4260', 600, 'center', 162); } c.restore(); return;
     }
     if (a || this.tw) return;
     if (v.item >= 0 && /bids|pick/.test(v.ph)) { this.mini(c, v.item, CX - 62, y + 2, `${v.turn === this.seat ? 'Du gibst' : this.names[v.turn] + ' gibt'}`); if (this.sel >= 0 && this.sel !== v.item) this.mini(c, this.sel, CX + 62, y + 2, v.own[this.sel] === this.seat ? 'Du gibst' : v.own[this.sel] >= 0 ? this.names[v.own[this.sel]] : 'frei'); else { c.setLineDash([6, 5]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 2.5; rr(c, CX + 7, y + 20, 110, 134, 12); c.stroke(); c.setLineDash([]); txt(c, '?', CX + 62, y + 88, 46, 'rgba(255,255,255,.7)', 800); } return; }
     if (this.sel >= 0) this.deed(c, this.sel, y); else if (v.ph === 'buy') this.deed(c, v.at[v.turn], y);
   }
   mini(c, i, x, y, top) {
-    const f = BOARD[i], v = this.v; txt(c, top, x, y + 8, 12, '#fff', 700, 'center', 112); c.fillStyle = '#fffaf0'; rr(c, x - 55, y + 20, 110, 134, 12); c.fill(); c.fillStyle = fcol(i); rr(c, x - 55, y + 20, 110, 34, [12, 12, 0, 0]); c.fill(); txt(c, f.name, x, y + 38, 15, dark(i), 800, 'center', 100);
+    const f = BOARD[i], v = this.v; txt(c, top, x, y + 8, 12, '#fff', 700, 'center', 112); c.fillStyle = '#fffaf0'; rr(c, x - 55, y + 20, 110, 134, 12); c.fill(); c.fillStyle = fcol(i); rr(c, x - 55, y + 20, 110, 34, [12, 12, 0, 0]); c.fill(); txt(c, f.kurz, x, y + 38, f.kurz.length > 11 ? 13 : 15, dark(i), 800, 'center', 102);
     txt(c, 'Wert ' + usd(f.price), x, y + 72, 13); txt(c, 'Miete ' + usd(rent(v, i)), x, y + 91, 13); this.dots(c, i, x, y + 118); txt(c, f.t === 'amt' ? 'Stadtwerke' : 'diese Farbe', x, y + 139, 10.5, '#655a78', 600);
   }
   dots(c, i, x, y) { const l = groupOf(BOARD[i].g); l.forEach((k, q) => { const o = this.v.own[k], X = x + (q - (l.length - 1) / 2) * 24; c.fillStyle = o < 0 ? '#e5dbea' : COLORS[this.colors[o]]; c.beginPath(); c.arc(X, y, 9.5, 0, 7); c.fill(); if (k === i) { c.strokeStyle = INK; c.lineWidth = 2; c.stroke(); } if (o >= 0) { c.save(); c.translate(X, y - 1); c.scale(0.19, 0.19); drawFig(c, this.figs[o]); c.restore(); } }); }
   deed(c, i, y) { // Besitzkarte
     const f = BOARD[i], v = this.v, o = v.own[i], x = CX - 100, w = 200, set = hasSet(v, i), pc = f.t === 'amt' ? groupOf(PUB).filter((k) => v.own[k] === o && o >= 0).length : 0;
     c.fillStyle = 'rgba(0,0,0,.35)'; rr(c, x + 3, y + 5, w, 222, 16); c.fill(); c.fillStyle = '#fffaf0'; rr(c, x, y, w, 222, 16); c.fill(); c.fillStyle = lin(c, x, y, x, y + 42, tint(fcol(i), 0.12), fcol(i)); rr(c, x, y, w, 42, [16, 16, 0, 0]); c.fill();
-    txt(c, f.name, CX, y + 22, 21, dark(i), 800, 'center', w - 20);
+    txt(c, f.name, CX, y + 22, f.name.length > 15 ? 18 : 21, dark(i), 800, 'center', w - 20);
     const rows = f.t === 'amt' ? [1, 2, 3, 4].map((k) => [k === 1 ? '1 Stadtwerk' : `${k} Stadtwerke`, rentAt(i, 0, false, k), pc === k]) : [['Miete', rentAt(i, 0, false), o >= 0 && !set], ['Ganze Farbe', rentAt(i, 0, true), set && !v.h[i]], ...[1, 2, 3].map((k) => [k === 1 ? '1 Haus' : `${k} Häuser`, rentAt(i, k), v.h[i] === k])];
     rows.forEach(([l, m, on], k) => { const Y = y + 57 + k * 20; if (on) { c.fillStyle = '#ffe08a'; rr(c, x + 8, Y - 10, w - 16, 20, 6); c.fill(); } txt(c, l, x + 16, Y, 13, INK, on ? 800 : 600, 'left'); txt(c, usd(m), x + w - 16, Y, 13, INK, on ? 800 : 600, 'right'); });
     c.fillStyle = '#ddd0e7'; c.fillRect(x + 14, y + 158, w - 28, 1.5); txt(c, `Preis ${usd(f.price)}`, x + 16, y + 172, 12, '#655a78', 700, 'left'); if (f.house) txt(c, `Haus ${usd(f.house)}`, x + w - 16, y + 172, 12, '#655a78', 700, 'right'); this.dots(c, i, CX, y + 200);
@@ -187,6 +187,12 @@ export default class {
     const x0 = K, y0 = K, w = W - 2 * K, q = HH - 2 * K; c.save(); c.beginPath(); c.rect(x0, y0, w, q); c.clip(); c.fillStyle = lin(c, 0, y0, 0, y0 + q, '#2d2052', '#6b3b7f', '#c2527a', '#ff9d5c'); c.fillRect(x0, y0, w, q);
     c.fillStyle = 'rgba(255,227,160,.9)'; c.beginPath(); c.arc(250, 330, 26, 0, 7); c.fill();
     for (const [base, col, sd, wd] of [[96, '#7d3f72', 3, 22], [62, '#4a2a5e', 7, 27]]) for (let x = x0 - 6, k = sd; x < x0 + w; k++) { const bw = wd + ((k * 13) % 12), bh = base * (0.55 + ((k * 37) % 50) / 60); c.fillStyle = col; c.fillRect(x, y0 + q - bh, bw, bh); if (k % 3 === 0) { c.beginPath(); c.moveTo(x, y0 + q - bh); c.lineTo(x + bw / 2, y0 + q - bh - 14); c.lineTo(x + bw, y0 + q - bh); c.fill(); } c.fillStyle = 'rgba(255,214,120,.75)'; for (let a = 0; a < bh - 10; a += 10) for (let b = 4; b < bw - 5; b += 8) if ((k * 7 + a + b * 3) % 5 < 2) c.fillRect(x + b, y0 + q - bh + 6 + a, 3, 4.5); x += bw + 2; }
+    const by = y0 + q, D = '#38204d'; c.fillStyle = D; // vorn: Heizkraftwerk mit drei Türmen, Neues Rathaus, Telemax
+    for (const k of [0, 1, 2]) { rr(c, x0 + 12 + k * 17, by - 100, 12, 100, 3); c.fill(); c.fillStyle = '#e2826a'; c.fillRect(x0 + 13 + k * 17, by - 95, 10, 5); c.fillStyle = D; } c.fillRect(x0 + 6, by - 34, 62, 34);
+    const rx = CX + 14; c.fillRect(rx - 52, by - 46, 104, 46); c.fillRect(rx - 20, by - 70, 40, 30); c.beginPath(); c.moveTo(rx - 18, by - 70); c.bezierCurveTo(rx - 20, by - 104, rx - 6, by - 108, rx - 4, by - 116); c.lineTo(rx - 4, by - 126); c.lineTo(rx, by - 140); c.lineTo(rx + 4, by - 126); c.lineTo(rx + 4, by - 116); c.bezierCurveTo(rx + 6, by - 108, rx + 20, by - 104, rx + 18, by - 70); c.fill();
+    for (const k of [-44, 44]) { c.beginPath(); c.moveTo(rx + k - 10, by - 46); c.lineTo(rx + k, by - 68); c.lineTo(rx + k + 10, by - 46); c.fill(); }
+    const tx = x0 + w - 26; c.fillRect(tx - 2.5, by - 128, 5, 128); rr(c, tx - 9, by - 104, 18, 9, 3); c.fill(); rr(c, tx - 6, by - 92, 12, 6, 2); c.fill(); c.fillRect(tx - 1, by - 156, 2, 30);
+    c.fillStyle = 'rgba(255,214,120,.85)'; for (const k of [-42, -30, -18, -6, 6, 18, 30, 42]) for (const b of [36, 22]) c.fillRect(rx + k - 2, by - b, 4, 7); for (const k of [-10, 0, 10]) c.fillRect(rx + k - 1.5, by - 62, 3, 9);
     c.restore();
     for (let i = 0; i < N; i++) this.cell(c, i, v);
     c.restore(); c.strokeStyle = '#7a4a2b'; c.lineWidth = 3; rr(c, 1.5, 1.5, W - 3, HH - 3, 13); c.stroke();
@@ -205,9 +211,11 @@ export default class {
     const B = 13, bar = s === 0 ? [x, y + q - B, w, B] : s === 1 ? [x, y, B, q] : s === 2 ? [x, y, w, B] : [x + w - B, y, B, q]; c.fillStyle = fcol(i); c.fillRect(...bar);
     const vert = s % 2 === 1, tx = vert ? x + w / 2 + (s === 1 ? B / 2 : -B / 2) : mx, tw = vert ? w - B - 5 : w - 5, ty = s === 2 ? y + B : y, th = vert ? q : q - B;
     for (let k = 0; k < v.h[i]; k++) { const u = (k - (v.h[i] - 1) / 2) * 12; house(c, vert ? bar[0] + B / 2 : mx + u, vert ? y + q / 2 + u : bar[1] + B / 2 + 1, 5.4, v.h[i] === 3); }
-    txt(c, f.name, tx, ty + (vert ? 14 : 11), 9.6, INK, 800, 'center', tw); if (f.icon) icon(c, f.icon, tx, ty + (vert ? 32 : 21.5), vert ? 18 : 11);
-    txt(c, usd(o >= 0 ? rent(v, i) : f.price), tx, ty + th - (vert ? 11 : 7), 9.6, o >= 0 ? '#a3280f' : '#5a4d70', o >= 0 ? 800 : 700, 'center', tw);
-    if (o >= 0 && !f.icon) { c.save(); c.translate(tx, ty + (vert ? 34 : 21.5)); c.scale(vert ? 0.24 : 0.14, vert ? 0.24 : 0.14); c.globalAlpha = 0.95; drawFig(c, this.figs[o]); c.restore(); }
+    const two = f.feld.length > 1, z = two ? 8.9 : 9.8, price = usd(o >= 0 ? rent(v, i) : f.price), pc = o >= 0 ? '#a3280f' : '#5a4d70', py = ty + th - (vert ? 10 : 7);
+    f.feld.forEach((l, k) => txt(c, l, tx, ty + (vert ? 12 : 8.5) + k * 9.4 + (two ? 0 : 4), z, INK, 800, 'center', tw));
+    const face = (x, y, k) => { c.save(); c.translate(x, y); c.scale(k, k); drawFig(c, this.figs[o]); c.restore(); };
+    if (vert) { txt(c, price, tx, py, 9.6, pc, 800, 'center', tw); if (f.icon) icon(c, f.icon, tx, ty + 37, 17); else if (o >= 0) face(tx, ty + 37, 0.22); }
+    else { const pic = f.icon || o >= 0; if (f.icon) icon(c, f.icon, x + 9.5, py - 1, 11); else if (o >= 0) face(x + 10, py - 2, 0.13); txt(c, price, pic ? tx + 7 : tx, py, pic ? 9 : 9.6, pc, 800, 'center', pic ? tw - 15 : tw); }
   }
   destroy() { this.stage.destroy(); }
 }

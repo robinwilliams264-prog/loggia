@@ -488,7 +488,7 @@ export class Ludo {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.endTimer); }
 }
 
-// Highmobilien: ein Zug besteht aus Schritten, S.ph sagt, worauf gewartet wird.
+// Wiehberg: ein Zug besteht aus Schritten, S.ph sagt, worauf gewartet wird.
 export class Haus {
   static modes = H.HAUS_MODES; static min = 2; static max = 4; static bots = 3;
   constructor(o) {
