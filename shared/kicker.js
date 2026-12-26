@@ -1,12 +1,11 @@
 // Tischfußball: abwechselnd schnipst jede Seite einen ihrer fünf Korken, der Ball muss ins gegnerische Tor.
 // Nur + - * / und Wurzel, fester Takt: Server und Handys rechnen dieselbe Bewegung.
 export const KW = 340, KH = 540, GOAL_W = 116, DR = 19, BR = 11, MAX_V = 1000, DT = 1 / 120, MAX_TICKS = 960;
-export const KICKER_MODES = {
-  drei: { label: 'Bis 3', info: 'Wer zuerst 3 Tore hat', goals: 3, secs: 20, shots: 50 },
-  zwei: { label: 'Blitz', info: 'Bis 2 Tore, nur 8 Sekunden pro Zug', goals: 2, secs: 8, shots: 40 },
-  fuenf: { label: 'Bis 5', info: 'Wer zuerst 5 Tore hat', goals: 5, secs: 20, shots: 80 },
-  chaos: { label: 'Doppelball', info: 'Bis 5 Tore mit zwei Bällen', goals: 5, secs: 20, shots: 80, balls: 2 },
-};
+// Tisch-Einstellungen: Tore-Pässe-Bälle, z. B. „3-1-1“
+export const KICKER_GROUPS = [{ label: 'Tore zum Sieg', opts: { 1: '1', 2: '2', 3: '3', 5: '5', 7: '7' } }, { label: 'Pässe pro Zug', opts: { 0: 'keine', 1: '1', 2: '2', 3: '3' } }, { label: 'Bälle', opts: { 1: '1', 2: '2' } }];
+export const KICKER_MODES = {};
+for (const g of [1, 2, 3, 5, 7]) for (const p of [0, 1, 2, 3]) for (const b of [1, 2]) KICKER_MODES[`${g}-${p}-${b}`] = { goals: g, passes: p, balls: b, secs: 20, shots: 20 + g * 15,
+  label: `Bis ${g}, ${p === 1 ? '1 Pass' : (p || 'keine') + ' Pässe'}${b > 1 ? ', 2 Bälle' : ''}`, info: p ? `Triff einen Mitspieler: Der Ball klebt an ihm und du bist noch mal dran, bis zu ${p}-mal pro Zug.` : 'Ein Schuss pro Zug, dann ist die Gegenseite dran.' };
 export const EXTRA = 16; // Züge im Golden Goal
 // Aufstellungen: [Abstand zur Mitte, Abstand zur eigenen Torlinie]
 export const FORMS = {
@@ -23,9 +22,15 @@ export function kickoff(forms, balls = 1) {
   if (balls === 2) o.push([KW / 2 - 40, KH / 2], [KW / 2 + 40, KH / 2]); else o.push([KW / 2, KH / 2]);
   return o;
 }
-export function newShot(pos, i, vx, vy) {
-  const s = { o: pos.map(([x, y], k) => ({ x, y, vx: 0, vy: 0, r: k < 10 ? DR : BR, m: k < 10 ? 1 : 0.45, ball: k >= 10 })), n: 0, goal: -1, over: false, hit: 0, wall: 0 };
-  s.o[i].vx = vx; s.o[i].vy = vy;
+// opt.pass: angespielter Mitspieler hält den Ball · opt.hold {d, b}: Korken d hat gerade Ball b am Fuß
+export function newShot(pos, i, vx, vy, opt = {}) {
+  const s = { o: pos.map(([x, y], k) => ({ x, y, vx: 0, vy: 0, r: k < 10 ? DR : BR, m: k < 10 ? 1 : 0.45, ball: k >= 10 })), n: 0, goal: -1, over: false, hit: 0, wall: 0, i, pass: !!opt.pass, ok: {}, stuck: null };
+  const a = s.o[i], h = opt.hold;
+  a.vx = vx; a.vy = vy;
+  if (h && h.d === i) { // Ball am Fuß dreht sich in Schussrichtung
+    const v = Math.sqrt(vx * vx + vy * vy) || 1, b = s.o[h.b], q = (z, m) => (z < BR ? BR : z > m - BR ? m - BR : z);
+    b.x = q(a.x + vx / v * (DR + BR), KW); b.y = q(a.y + vy / v * (DR + BR), KH);
+  }
   return s;
 }
 const L = (KW - GOAL_W) / 2, R = (KW + GOAL_W) / 2;
@@ -47,6 +52,11 @@ export function stepShot(s) {
     const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, M = a.m + b.m, over = q - d;
     a.x -= nx * over * b.m / M; a.y -= ny * over * b.m / M; b.x += nx * over * a.m / M; b.y += ny * over * a.m / M;
     const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (b.ball && !a.ball) { // Wer hat den Ball berührt?
+      if (i === s.i) s.ok[j] ??= true;
+      else if ((i < 5) !== (s.i < 5)) s.ok[j] = false;
+      else if (s.pass && !s.stuck && s.ok[j]) { s.stuck = { d: i, b: j }; a.vx = a.vy = b.vx = b.vy = 0; a.m = b.m = 1e6; s.hit = 200; s.hx = b.x; s.hy = b.y; continue; }
+    }
     if (rel <= 0) continue;
     const k = 1.9 * rel / M;
     a.vx -= k * b.m * nx; a.vy -= k * b.m * ny; b.vx += k * a.m * nx; b.vy += k * a.m * ny;
@@ -75,16 +85,16 @@ export function stepShot(s) {
   if (!moving || s.n >= MAX_TICKS) s.over = true;
 }
 export const posOf = (s) => s.o.map((a) => [Math.round(a.x * 100) / 100, Math.round(a.y * 100) / 100]);
-export function run(pos, i, vx, vy) { const s = newShot(pos, i, vx, vy); while (!s.over) stepShot(s); return { ticks: s.n, goal: s.goal, pos: posOf(s) }; }
+export function run(pos, i, vx, vy, opt) { const s = newShot(pos, i, vx, vy, opt); while (!s.over) stepShot(s); return { ticks: s.n, goal: s.goal, pos: posOf(s), stuck: s.goal < 0 ? s.stuck : null }; }
 // Übungsgegner: probiert Schüsse durch, nimmt den besten und zielt dann etwas ungenau.
-export function botShot(pos, p, rnd = Math.random) {
+export function botShot(pos, p, opt = {}, rnd = Math.random) {
   let best = null;
   const gy = p ? KH : 0;
   for (let i = p * 5; i < p * 5 + 5; i++) for (let n = 0; n < 9; n++) {
     const [bx, by] = pos[10 + (n % (pos.length - 10))], tx = KW / 2 + (n % 3 - 1) * 42, gx = tx - bx, gyy = gy - by, gl = Math.sqrt(gx * gx + gyy * gyy) || 1;
-    const x = bx - gx / gl * (DR + BR) * (n < 6 ? 1 : 0) - pos[i][0], y = by - gyy / gl * (DR + BR) * (n < 6 ? 1 : 0) - pos[i][1], l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
-    const r = run(pos, i, x / l * v, y / l * v), b = r.pos[10], adv = p ? b[1] : KH - b[1];
-    const val = (r.goal === p ? 2000 : r.goal >= 0 ? -2000 : adv) + rnd() * 60;
+    const own = opt.hold?.d === i, x = (own ? tx + (n - 4) * 12 : bx - gx / gl * (DR + BR) * (n < 6 ? 1 : 0)) - pos[i][0], y = (own ? gy : by - gyy / gl * (DR + BR) * (n < 6 ? 1 : 0)) - pos[i][1], l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
+    const r = run(pos, i, x / l * v, y / l * v, opt), b = r.pos[10], adv = p ? b[1] : KH - b[1];
+    const val = (r.goal === p ? 2000 : r.goal >= 0 ? -2000 : adv + (r.stuck ? 160 : 0)) + rnd() * 60;
     if (!best || val > best.val) best = { val, i, vx: x / l * v, vy: y / l * v };
   }
   const e = (rnd() - 0.5) * 0.13;

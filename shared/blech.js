@@ -1,95 +1,108 @@
-// Blechschaden: Schrottroboter schubsen sich vom Dach. Nur der Server rechnet.
-export const AW = 360, AH = 420, CX = 180, CY = 210, R0 = 164;
+// Blechschaden: Alle planen gleichzeitig verdeckt einen Zug, dann passiert alles auf einmal.
+// Wer keine Energie mehr hat oder ins Wasser fällt, ist raus. Nur + - * / und Wurzel, fester Takt.
+export const AW = 360, AH = 420, CX = 180, CY = 210, R0 = 166, DT = 1 / 60, PLAN = 15;
 export const BLECH_MODES = {
-  zwei: { label: '2 Siege', info: 'Wer zuerst 2 Runden gewinnt', wins: 2 },
-  drei: { label: '3 Siege', info: 'Wer zuerst 3 Runden gewinnt', wins: 3 },
-  fuenf: { label: '5 Siege', info: 'Wer zuerst 5 Runden gewinnt', wins: 5 },
+  eins: { label: '1', name: '1 Sieg', info: 'Eine Runde entscheidet', wins: 1 },
+  zwei: { label: '2', name: '2 Siege', info: 'Wer zuerst 2 Runden gewinnt', wins: 2 },
+  drei: { label: '3', name: '3 Siege', info: 'Wer zuerst 3 Runden gewinnt', wins: 3 },
 };
 export const BOTS = [
-  { name: 'Tonne', info: 'Schwer und stur', r: 21, m: 1.5, acc: 400, ram: 330 },
-  { name: 'Mofa', info: 'Schnell, aber leicht', r: 17, m: 0.95, acc: 590, ram: 400 },
-  { name: 'Toaster', info: 'Ausgewogen, rammt oft', r: 19, m: 1.2, acc: 480, ram: 350, cool: 1.1 },
+  { name: 'Tonne', info: 'Zäh und schwer', r: 21, m: 1.35, hp: 105, jump: 110, dmg: 1 },
+  { name: 'Mofa', info: 'Springt weit, fliegt leicht weg', r: 17, m: 1, hp: 100, jump: 175, dmg: 1 },
+  { name: 'Toaster', info: 'Teilt am meisten aus', r: 19, m: 1.15, hp: 100, jump: 130, dmg: 1.25 },
 ];
-// Kisten: Feder = stärker rammen, Blei = schwerer, Öl = rutschiger Fleck für die anderen
-export const ITEMS = ['feder', 'blei', 'oel'];
-export function newArena(n, kinds, alive, round) {
-  return { t: 0, wait: 2.2, r: R0, post: round % 2 === 1, item: null, nextItem: 3, oil: [],
-    b: kinds.map((k, i) => {
-      const w = (i / n) * Math.PI * 2 + Math.PI / 2, c = Math.cos(w), s = Math.sin(w);
-      return { k, x: CX + c * 105, y: CY + s * 105, vx: 0, vy: 0, dx: -c, dy: -s, ix: 0, iy: 0, ram: 0, cool: 0, dent: 0, up: alive[i], buff: -1, bt: 0 };
-    }) };
-}
-export function ram(a, i) {
-  const b = a.b[i];
-  if (!b.up || a.wait > 0 || b.cool > 0) return false;
-  const k = BOTS[b.k];
-  const f = b.buff === 0 ? 1.45 : 1;
-  b.vx += b.dx * k.ram * f; b.vy += b.dy * k.ram * f; b.ram = 0.28; b.cool = k.cool || 1.7;
-  return true;
-}
-export function stepArena(a, dt) {
-  const ev = [];
-  if (a.wait > 0) { a.wait -= dt; return ev; }
-  a.t += dt;
-  a.r = a.t < 14 ? R0 : Math.max(0, R0 - (a.t - 14) * 3.6); // Dach bröckelt: jede Runde endet sicher
-  if (!a.item && a.t > a.nextItem && a.r > 60) {
-    const w = Math.random() * 6.283, d = 40 + Math.random() * (a.r - 75);
-    a.item = { k: Math.floor(Math.random() * 3), x: CX + Math.cos(w) * d, y: CY + Math.sin(w) * d };
-  }
-  a.b.forEach((b, i) => {
-    if (b.bt > 0 && (b.bt -= dt) <= 0) b.buff = -1;
-    if (b.up && a.item && Math.hypot(b.x - a.item.x, b.y - a.item.y) < BOTS[b.k].r + 13) {
-      if (a.item.k === 2) a.oil.push({ x: b.x - b.dx * 40, y: b.y - b.dy * 40, by: i, t: 9 }); else { b.buff = a.item.k; b.bt = 6; }
-      a.item = null; a.nextItem = a.t + 3.5; ev.push('item' + i);
-    }
+export const ACTS = [
+  { name: 'Rakete', info: 'Fliegt geradeaus bis zum ersten Treffer' }, { name: 'Bombe', info: 'Fliegt im Bogen, je weiter du ziehst' },
+  { name: 'Schild', info: 'Fängt diesen Zug das meiste ab' }, { name: 'Sprung', info: 'Ausweichen oder jemandem aufs Dach' },
+];
+export const BOMB = 250, ROCKS = [[[180, 210]], [[118, 210], [242, 210]], [[180, 140], [118, 262], [242, 262]], []], ROCK_R = 17;
+const SPOT = { 2: [[0, 1], [0, -1]], 3: [[0, 1], [-0.866, -0.5], [0.866, -0.5]], 4: [[0, 1], [0, -1], [-1, 0], [1, 0]] };
+export const newRound = (kinds, alive, round) => ({ r: R0, turn: 0, rocks: ROCKS[round % ROCKS.length],
+  b: kinds.map((k, i) => { const [x, y] = SPOT[Math.max(2, kinds.length)][i]; return { k, x: CX + x * 112, y: CY + y * 112, hp: BOTS[k].hp, up: !!alive[i] }; }) });
+export const validAct = (d) => Number.isInteger(d.a) && d.a >= 0 && d.a < 4 && Number.isInteger(d.x) && Number.isInteger(d.y) && d.x * d.x + d.y * d.y <= 101 * 101 && (d.a === 2 || d.x !== 0 || d.y !== 0);
+// acts[i] = {a, x, y} oder null; (x, y) ist Richtung mal Kraft, Länge höchstens 100
+export function newFight(st, acts) {
+  const w = { r: st.r, rocks: st.rocks, n: 0, over: false, shots: [], ev: [], b: st.b.map((b) => ({ ...b, vx: 0, vy: 0, air: 0, shield: false })) };
+  acts.forEach((d, i) => {
+    const b = w.b[i];
+    if (!d || !b.up) return;
+    const l = Math.sqrt(d.x * d.x + d.y * d.y) || 1, ux = d.x / l, uy = d.y / l, p = l > 100 ? 1 : l / 100, B = BOTS[b.k];
+    if (d.a === 0) w.shots.push({ a: 0, by: i, x: b.x + ux * (B.r + 7), y: b.y + uy * (B.r + 7), vx: ux * 430, vy: uy * 430, n: 0 });
+    if (d.a === 1) w.shots.push({ a: 1, by: i, x: b.x, y: b.y, vx: ux * p * BOMB / 0.9, vy: uy * p * BOMB / 0.9, n: 0 });
+    if (d.a === 2) b.shield = true;
+    if (d.a === 3) { b.air = 36; b.vx = ux * p * B.jump / 0.6; b.vy = uy * p * B.jump / 0.6; }
   });
-  a.oil = a.oil.filter((o) => (o.t -= dt) > 0);
-  if (a.item && Math.hypot(a.item.x - CX, a.item.y - CY) > a.r) { a.item = null; a.nextItem = a.t + 2; }
-  for (let q = 0; q < 2; q++) step(a, dt / 2, ev);
-  return ev;
+  return w;
 }
-function step(a, dt, ev) {
-  const B = a.b;
-  for (const [n, b] of B.entries()) {
-    if (!b.up) continue;
-    const k = BOTS[b.k], l = Math.hypot(b.ix, b.iy), oily = a.oil.some((o) => o.by !== n && Math.hypot(o.x - b.x, o.y - b.y) < 32), grip = oily ? 0.25 : 1;
-    if (l > 0.12) { b.vx += b.ix * k.acc * grip * dt; b.vy += b.iy * k.acc * grip * dt; b.dx = b.ix / l; b.dy = b.iy / l; }
-    const f = Math.max(0, 1 - (oily ? 0.5 : 2.5) * dt);
-    b.vx *= f; b.vy *= f; b.x += b.vx * dt; b.y += b.vy * dt;
-    b.ram = Math.max(0, b.ram - dt); b.cool = Math.max(0, b.cool - dt);
-    if (a.post) {
-      const dx = b.x - CX, dy = b.y - CY, d = Math.hypot(dx, dy) || 1, R = k.r + 20;
-      if (d < R) {
-        const nx = dx / d, ny = dy / d, v = b.vx * nx + b.vy * ny;
-        b.x = CX + nx * R; b.y = CY + ny * R;
-        if (v < 0) { b.vx -= 2.1 * v * nx; b.vy -= 2.1 * v * ny; if (v < -60) ev.push('post'); }
-      }
-    }
-  }
-  for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
-    const p = B[i], q = B[j];
-    if (!p.up || !q.up) continue;
-    const kp = BOTS[p.k], kq = BOTS[q.k], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, R = kp.r + kq.r;
-    if (d >= R) continue;
-    const nx = dx / d, ny = dy / d, mp = kp.m * (p.buff === 1 ? 1.8 : 1), mq = kq.m * (q.buff === 1 ? 1.8 : 1), o = R - d;
-    p.x -= nx * o * mq / (mp + mq); p.y -= ny * o * mq / (mp + mq); q.x += nx * o * mp / (mp + mq); q.y += ny * o * mp / (mp + mq);
-    const rel = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
-    if (rel >= 0) continue;
-    const im = (-1.7 * rel) / (1 / mp + 1 / mq);
-    // Rammen teilt mehr aus; jede Beule macht den Getroffenen leichter wegzustoßen.
-    const hitP = (q.ram > 0 ? 1.5 : 1) * (p.ram > 0 ? 0.6 : 1) * (1 + p.dent * 0.09), hitQ = (p.ram > 0 ? 1.5 : 1) * (q.ram > 0 ? 0.6 : 1) * (1 + q.dent * 0.09);
-    p.vx -= im / mp * nx * hitP; p.vy -= im / mp * ny * hitP; q.vx += im / mq * nx * hitQ; q.vy += im / mq * ny * hitQ;
-    if (rel < -90) { ev.push('hit'); if (q.ram > 0) p.dent = Math.min(9, p.dent + 1); if (p.ram > 0) q.dent = Math.min(9, q.dent + 1); }
-  }
-  B.forEach((b, i) => { if (b.up && Math.hypot(b.x - CX, b.y - CY) > a.r + 4) { b.up = false; ev.push('fall' + i); } });
+function boom(w, x, y, R, dmg, push, by, skip = -1) {
+  w.ev.push(['boom', x, y, R]);
+  w.b.forEach((b, i) => {
+    if (!b.up || b.air > 0 || i === skip) return;
+    const dx = b.x - x, dy = b.y - y, d = Math.sqrt(dx * dx + dy * dy), B = BOTS[b.k], q = R + B.r;
+    if (d >= q) return;
+    const f = 1 - 0.6 * d / q, s = b.shield ? 0.2 : 1, h = Math.round(dmg * f * s * BOTS[w.b[by].k].dmg);
+    b.hp -= h; w.ev.push(['hit', i, h]);
+    const ux = d > 0.01 ? dx / d : 0, uy = d > 0.01 ? dy / d : -1;
+    b.vx += ux * push * f * (b.shield ? 0.35 : 1) / B.m; b.vy += uy * push * f * (b.shield ? 0.35 : 1) / B.m;
+  });
 }
-export function botDrive(a, i) {
-  const b = a.b[i], foe = a.b.find((x, j) => j !== i && x.up);
-  if (!b.up || !foe) return;
-  const cx = CX - b.x, cy = CY - b.y, edge = Math.hypot(cx, cy), fx = foe.x + foe.vx * 0.12 - b.x, fy = foe.y + foe.vy * 0.12 - b.y, fd = Math.hypot(fx, fy) || 1;
-  const w = edge > a.r * 0.68 ? 1.6 : 0.15, wob = Math.sin(a.t * 2.3) * 0.35;
-  let x = fx / fd - (fy / fd) * wob + (cx / (edge || 1)) * w, y = fy / fd + (fx / fd) * wob + (cy / (edge || 1)) * w;
-  const l = Math.hypot(x, y) || 1;
-  b.ix = (x / l) * 0.8; b.iy = (y / l) * 0.8;
-  if (fd < 85 && (b.dx * fx + b.dy * fy) / fd > 0.85 && edge < a.r * 0.75 && Math.random() < 0.05) ram(a, i);
+export function stepFight(w) {
+  w.ev = [];
+  if (w.over) return;
+  w.n++;
+  for (const s of w.shots) {
+    s.x += s.vx * DT; s.y += s.vy * DT; s.n++;
+    if (s.a === 1) { if (s.n >= 54) { s.dead = true; const dx = s.x - CX, dy = s.y - CY; if (dx * dx + dy * dy < w.r * w.r) boom(w, s.x, s.y, 48, 46, 330, s.by); else w.ev.push(['splash', s.x, s.y]); } continue; }
+    if (s.x < -20 || s.x > AW + 20 || s.y < -20 || s.y > AH + 20) { s.dead = true; continue; }
+    let hit = w.rocks.some(([x, y]) => (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y) < (ROCK_R + 5) * (ROCK_R + 5));
+    w.b.forEach((b, i) => { if (i !== s.by && b.up && !(b.air > 0)) { const q = BOTS[b.k].r + 5; if ((s.x - b.x) * (s.x - b.x) + (s.y - b.y) * (s.y - b.y) < q * q) hit = true; } });
+    if (hit) { s.dead = true; boom(w, s.x, s.y, 22, 48, 300, s.by, s.by); }
+  }
+  w.shots = w.shots.filter((s) => !s.dead);
+  let moving = w.shots.length > 0;
+  w.b.forEach((b, i) => {
+    if (!b.up) return;
+    b.x += b.vx * DT; b.y += b.vy * DT;
+    if (b.air > 0) { moving = true; if (--b.air === 0) { b.vx *= 0.15; b.vy *= 0.15; const dx = b.x - CX, dy = b.y - CY; if (dx * dx + dy * dy < w.r * w.r) boom(w, b.x, b.y, 24, 30, 240, i, i); } return; }
+    const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+    if (v > 0) { const q = v - (240 + v * 1.4) * DT; if (q <= 0) { b.vx = 0; b.vy = 0; } else { b.vx *= q / v; b.vy *= q / v; moving = true; } }
+  });
+  const bump = (a, b, q, ma, mb) => { // ma/mb = 0 heißt unbeweglich
+    const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+    if (d2 >= q * q) return;
+    const d = Math.sqrt(d2) || 1, nx = d2 ? dx / d : 1, ny = dy / d, ov = q - d, S = ma + mb;
+    a.x -= nx * ov * ma / S; a.y -= ny * ov * ma / S; b.x += nx * ov * mb / S; b.y += ny * ov * mb / S;
+    const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (rel > 0) { const k = 1.6 * rel / S; a.vx -= k * ma * nx; a.vy -= k * ma * ny; b.vx += k * mb * nx; b.vy += k * mb * ny; if (rel > 50) w.ev.push(['clack', a.x + nx * 18, a.y + ny * 18]); }
+  };
+  const on = (b) => b.up && !(b.air > 0);
+  w.b.forEach((a, i) => {
+    if (!on(a)) return;
+    for (let j = i + 1; j < w.b.length; j++) if (on(w.b[j])) bump(a, w.b[j], BOTS[a.k].r + BOTS[w.b[j].k].r, 1 / BOTS[a.k].m, 1 / BOTS[w.b[j].k].m);
+    for (const [x, y] of w.rocks) bump({ x, y, vx: 0, vy: 0 }, a, ROCK_R + BOTS[a.k].r, 0, 1);
+  });
+  w.b.forEach((b, i) => {
+    if (!on(b)) return;
+    const dx = b.x - CX, dy = b.y - CY;
+    if (dx * dx + dy * dy > w.r * w.r) { b.up = false; b.hp = 0; w.ev.push(['fall', i]); } else if (b.hp <= 0) { b.up = false; b.hp = 0; w.ev.push(['dead', i]); }
+  });
+  if ((!moving && w.n > 40) || w.n > 420) w.over = true;
+}
+export function runFight(st, acts) {
+  const w = newFight(st, acts);
+  while (!w.over) stepFight(w);
+  const turn = st.turn + 1, r = turn >= 3 ? Math.max(40, st.r - 13) : st.r; // Insel schrumpft ab dem dritten Zug
+  return { n: w.n, st: { r, turn, rocks: st.rocks, b: w.b.map(({ k, x, y, hp, up }) => ({ k, x, y, hp, up })) } };
+}
+export function botAct(st, i, rnd = Math.random) {
+  const me = st.b[i], foes = st.b.filter((b, j) => j !== i && b.up), cx = CX - me.x, cy = CY - me.y, cd = Math.sqrt(cx * cx + cy * cy) || 1;
+  const vec = (a, x, y, p) => { const l = Math.sqrt(x * x + y * y) || 1; return { a, x: Math.trunc(x / l * p * 99), y: Math.trunc(y / l * p * 99) || (Math.trunc(x / l * p * 99) ? 0 : 1) }; };
+  if (!foes.length) return null;
+  const rr = st.turn >= 2 ? st.r - 13 : st.r;
+  if (cd > rr - 34 && rnd() < 0.8) return vec(3, cx + (rnd() - 0.5) * 60, cy + (rnd() - 0.5) * 60, Math.min(1, (cd - rr * 0.35) / BOTS[me.k].jump));
+  const f = foes.sort((a, b) => (a.x - me.x) ** 2 + (a.y - me.y) ** 2 - (b.x - me.x) ** 2 - (b.y - me.y) ** 2)[0], dx = f.x - me.x + (rnd() - 0.5) * 34, dy = f.y - me.y + (rnd() - 0.5) * 34, d = Math.sqrt(dx * dx + dy * dy), q = rnd();
+  if (q < 0.45) return vec(0, dx, dy, 1);
+  if (q < 0.78) return vec(1, dx, dy, Math.min(1, d / BOMB));
+  if (q < 0.88) return { a: 2, x: 0, y: 0 };
+  return vec(3, cx + (rnd() - 0.5) * 160, cy + (rnd() - 0.5) * 160, 0.4 + rnd() * 0.4);
 }

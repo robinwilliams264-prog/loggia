@@ -1,6 +1,12 @@
 # Loggia
 
-Sechs Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfußball, Bowling, Kugelrampe, Blechschaden, Vier in Reihe. Mit Tischen, Chat, Einsatz, Pott und Kasse.
+Acht Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfußball, Becherwurf, Bowling, Kugelrampe, Blechschaden, Vier in Reihe, Wendekorken. Mit Tischen, Chat, Einsatz, Pott und Kasse.
+
+## Die Spiele
+
+- **Minigolf** (2–4): 3 oder 5 Löcher, leicht, mittel oder schwer, 36 Bahnen mit Eis, Sand, Kaugummi, Rohren, Magneten und Windmühlen. Reihum schlagen, fremde Bälle wegschießen. Wer im Wasser landet, kommt zurück auf seinen alten Platz; liegt dort schon jemand, geht es zum Abschlag.
+- **Tischfußball** (2): Tore zum Sieg, Pässe pro Zug und Zahl der Bälle einstellbar. Ein angespielter Mitspieler hält den Ball und die gleiche Seite ist noch mal dran.
+- **Becherwurf** (2), **Bowling** (2–4), **Kugelrampe** (2–4), **Blechschaden** (2–4), **Vier in Reihe** (2), **Wendekorken** (2)
 
 ## Starten
 
@@ -19,9 +25,10 @@ Der Ordner muss auf einem Server laufen, der dauerhaft an ist (kleiner Mietserve
 - **Den Ordner `data/` dauerhaft speichern** (Volume/Disk; Ort über `DATA_DIR`). Darin liegen Konten und Kasse. Ohne festen Speicher sind sie nach einem Neustart weg.
 - Nur eine Instanz laufen lassen
 - HTTPS verwenden, sonst gehen PINs unverschlüsselt durchs Netz
-- Region in eurer Nähe wählen, das zählt bei Blechschaden
 
 Danach am Handy im Browser „Zum Startbildschirm“ wählen, dann startet Loggia wie eine App.
+
+Für den Hoster Render liegt eine fertige Vorlage bei (`render.yaml`): dort „New“, dann „Blueprint“ und dieses Repo wählen, Einladungscode eintragen. Der kostenlose Tarif reicht zum Ausprobieren, hat aber keinen festen Speicher. Für eine dauerhafte Kasse einen Tarif mit Disk nehmen und sie unter `/data` einhängen.
 
 | Variable | Bedeutung | Standard |
 | --- | --- | --- |

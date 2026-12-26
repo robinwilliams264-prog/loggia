@@ -1,9 +1,9 @@
 import { h, cap, capSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
-import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
+import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
 import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
-const VIEWS = { golf, kicker, vier, bowling, rampe, blech };
+const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher };
 const EMOTES = ['Stark!', 'Uff.', 'Glück!', 'Zitterst du?', 'Revanche!', 'Prost!'];
 const app = document.getElementById('app'), netEl = document.getElementById('net');
 const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
@@ -140,7 +140,7 @@ function hof() {
     rooms.length > 0 && h('section', {}, h('h2', {}, 'Offene Tische'), h('ul', { class: 'list' }, rooms.map((r) => {
       const m = META[r.game], full = r.seats.length >= r.max, can = r.state === 'wait' && !full;
       return h('li', { class: 'table', style: `--c:${m.bg}` }, h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34))),
-        h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`)),
+        h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`)),
         can ? h('button', { class: 'pri sm', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen') : h('span', { class: 'mut' }, r.state === 'play' ? 'läuft' : 'voll'));
     }))),
     h('section', {}, h('h2', {}, 'Was spielen wir?'), h('div', { class: 'grid' }, Object.entries(META).map(([k, m]) =>
@@ -159,17 +159,21 @@ function sheet(game) {
   fx('tap');
   const m = META[game], last = JSON.parse(mem['last_' + game] || '{}'); let mo = m.modes[last.mode] ? last.mode : m.def, stake = last.stake ?? 0;
   const presets = [0, 50, 100, 200, 500].filter((c) => c <= S.limits.maxStake), info = h('p', { class: 'mut' });
-  const modes = h('div', { class: 'seg' }, Object.entries(m.modes).map(([k, v]) => h('button', { 'data-k': k, onclick: () => { mo = k; fx('tap'); upd(); } }, v.label)));
+  // Einzelne Auswahl oder mehrere Gruppen, die zusammen den Modus ergeben (z. B. Tore, Pässe, Bälle)
+  const groups = (m.groups || [{ label: m.title || 'Modus', opts: Object.fromEntries(Object.entries(m.modes).map(([k, v]) => [k, v.label])) }]).map((g, n) => {
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': g.label }, Object.entries(g.opts).map(([k, l]) => h('button', { 'data-k': k, onclick: () => { const q = m.groups ? mo.split('-') : [mo]; q[n] = k; mo = q.join('-'); fx('tap'); upd(); } }, l)));
+    return { seg, g };
+  });
   const caps = h('div', { class: 'stakes' }, presets.map((c) => h('button', { 'data-c': c, 'aria-label': c ? euroShort(c) : 'ohne Einsatz', onclick: () => { stake = c; own.value = ''; fx('tap'); upd(); }, svg: capSVG(c ? 'gelb' : 'tuerkis', c ? (c < 100 ? c + 'ct' : c / 100 + '€') : '0', 58) })));
   const own = h('input', { inputmode: 'decimal', placeholder: 'eigener Betrag', 'aria-label': 'Eigener Betrag in Euro', value: stake && !presets.includes(stake) ? (stake / 100).toFixed(2).replace('.', ',') : '', oninput: () => { const t = own.value.trim().replace(',', '.'); stake = t === '' ? 0 : /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(+t * 100) : NaN; upd(); } });
   const openB = h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake }); send({ t: 'open', game, mode: mo, stake }); d.close(); } });
   const err = h('p', { class: 'warn', hidden: true });
   const d = h('dialog', { class: 'sheet', style: `--c:${m.bg}`, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
     h('div', { class: 'in' }, h('div', { class: 'head', style: `color:${m.fg}` }, h('span', { class: 'art', svg: m.art }), h('h2', {}, m.name)),
-      h('p', {}, m.how), h('h3', {}, 'Modus'), modes, info, h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
+      h('p', {}, m.how), groups.map(({ seg, g }) => [h('h3', {}, g.label), seg]).flat(), info, h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
       h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
   function upd() {
-    for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.k === mo));
+    groups.forEach(({ seg }, n) => { for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.k === (m.groups ? mo.split('-')[n] : mo))); });
     for (const b of caps.children) b.setAttribute('aria-pressed', String(+b.dataset.c === stake && !own.value));
     info.textContent = m.modes[mo].info; const bad = !(stake >= 0 && stake <= S.limits.maxStake);
     err.hidden = !bad; err.textContent = Number.isNaN(stake) ? 'Bitte einen Betrag wie 2,50 eingeben' : `Höchstens ${euroShort(S.limits.maxStake)}`;
@@ -183,7 +187,7 @@ function roomView() {
   const r = S.room, m = META[r.game], me = r.seats.find((s) => s.uid === S.me), all = r.seats.length > 1 && r.seats.every((s) => s.ready), host = r.host === S.me;
   const empty = Math.max(0, r.max - r.seats.length);
   return h('main', { class: 'room', style: `--c:${m.bg};--f:${m.fg}` },
-    h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, m.modes[r.mode].info)),
+    h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}. ${m.modes[r.mode].info}`)),
     h('div', { class: 'rbody' },
       r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. Wer gewinnt, bekommt alles.`))),
       h('ul', { class: 'list seats' }, r.seats.map((s) => h('li', {}, face(s, 44), h('b', { class: 'grow' }, s.name + (s.uid === S.me ? ' (du)' : '')), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),

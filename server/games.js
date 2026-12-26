@@ -5,6 +5,8 @@ import * as K from '../shared/kicker.js';
 import * as B from '../shared/bowling.js';
 import * as R from '../shared/rampe.js';
 import * as S from '../shared/blech.js';
+import * as V from '../shared/reversi.js';
+import * as C from '../shared/becher.js';
 
 const int = (v, max) => Number.isInteger(v) && Math.abs(v) <= max;
 
@@ -71,80 +73,87 @@ export class Vier {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botTimer); }
 }
 
+// Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Pro Loch bekommt einen Punkt, wer am wenigsten Schläge brauchte.
 export class Golf {
   static modes = G.GOLF_MODES; static min = 2; static max = 4; static solo = true;
   constructor(o) {
     Object.assign(this, o);
-    const all = G.LEVELS.map((_, i) => i), n = G.GOLF_MODES[this.mode].holes;
-    if (n < all.length) for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-    // mindestens zwei Drittel der Bahnen haben besondere Untergründe
-    const wild = (i) => ['ice', 'sand', 'gum', 'jumps', 'magnets', 'boosts', 'pipes'].some((k) => G.LEVELS[i][k]), a = all.filter(wild), must = a.slice(0, Math.ceil(n * 2 / 3));
-    this.holes = [...must, ...all.filter((i) => !must.includes(i))].slice(0, n).sort((a, b) => a - b); // leichte Bahnen zuerst
+    const m = G.GOLF_MODES[this.mode], all = G.LEVELS.map((_, i) => i).filter((i) => G.LEVELS[i].diff === m.diff);
+    for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+    this.holes = all.slice(0, m.holes);
     this.scores = Array.from({ length: this.n }, () => []);
+    this.pts = Array(this.n).fill(0);
     this.out = Array(this.n).fill(false);
     this.hi = -1;
     this.nextHole(true);
   }
   get level() { return G.LEVELS[this.holes[this.hi]]; }
   nextHole(silent) {
-    clearTimeout(this.timer); clearTimeout(this.adv);
-    this.adv = null;
-    this.hi++;
+    this.hi++; this.adv = null;
     const [x, y] = this.level.tee;
     this.start = Date.now();
-    this.ends = this.start + G.HOLE_SECS * 1000;
-    this.balls = this.out.map((out) => ({ x, y, strokes: 0, done: out, sunk: false, busy: 0 }));
-    this.timer = setTimeout(() => {
-      this.balls.forEach((b) => { if (!b.done) { b.strokes = G.MAX_STROKES; b.done = true; } });
-      this.check();
-    }, G.HOLE_SECS * 1000 + 300);
+    this.balls = this.out.map((out) => ({ x, y, on: false, strokes: 0, done: out, sunk: false }));
+    this.turn = (this.first + this.hi - 1 + this.n * 2) % this.n;
+    this.next(1500);
     if (!silent) this.emit({ k: 'hole', s: this.snap() });
   }
+  // Nächster in der Reihe; wait = so lange rollt es noch
+  next(wait = 0) {
+    for (let k = 0; k < this.n; k++) { this.turn = (this.turn + 1) % this.n; if (!this.balls[this.turn].done) { this.arm(G.TURN_SECS * 1000, wait); return; } }
+    this.turn = -1; this.deadline = 0; clearTimeout(this.timer);
+    const min = Math.min(...this.balls.filter((_, i) => !this.out[i]).map((b) => b.strokes));
+    this.balls.forEach((b, i) => { const s = this.out[i] ? G.MAX_STROKES : b.strokes; this.scores[i].push(s); if (!this.out[i] && s === min) this.pts[i]++; });
+    this.adv = setTimeout(() => this.card(), wait + 700);
+  }
+  card() {
+    this.emit({ k: 'card', hi: this.hi, scores: this.scores, pts: this.pts });
+    this.adv = setTimeout(() => (this.hi + 1 < this.holes.length ? this.nextHole() : this.end()), 3200);
+  }
+  arm(ms, wait = 0) {
+    clearTimeout(this.timer);
+    this.busy = Date.now() + wait; this.deadline = this.busy + ms;
+    this.timer = setTimeout(() => this.skip(), wait + ms + 500);
+  }
+  skip() { // Zeit um: kostet einen Schlag
+    if (this.over || this.paused || this.turn < 0) return;
+    const p = this.turn, b = this.balls[p];
+    b.strokes++; b.done = b.strokes >= G.MAX_STROKES;
+    this.next();
+    this.emit({ k: 'skip', p, ...this.state() });
+  }
   input(p, d) {
-    if (d.k !== 'shot' || this.over || this.adv) return;
-    const b = this.balls[p], now = Date.now();
-    if (!b || b.done || now < b.busy - 250 || !int(d.vx, G.VMAX) || !int(d.vy, G.VMAX)) return;
-    if (d.vx * d.vx + d.vy * d.vy > (G.VMAX + 2) ** 2 || (!d.vx && !d.vy)) return;
+    if (d.k !== 'shot' || this.over || this.paused || this.adv || p !== this.turn) return;
+    const now = Date.now();
+    if (now < this.busy - 250 || !int(d.vx, G.VMAX) || !int(d.vy, G.VMAX) || d.vx * d.vx + d.vy * d.vy > (G.VMAX + 2) ** 2 || (!d.vx && !d.vy)) return;
     let tick = Math.floor((now - this.start) * G.TICKS_PER_MS);
     if (int(d.tick, 1e7) && Math.abs(d.tick - tick) < 120) tick = Math.max(0, d.tick);
-    const x = b.x, y = b.y, s = G.runShot(this.level, x, y, d.vx, d.vy, tick);
-    b.x = s.x; b.y = s.y; b.sunk = s.sunk;
-    b.strokes = Math.min(G.MAX_STROKES, b.strokes + (s.water ? 2 : 1));
-    b.done = s.sunk || b.strokes >= G.MAX_STROKES;
-    b.busy = this.start + (tick + s.n) / G.TICKS_PER_MS;
-    this.emit({ k: 'shot', p, x, y, vx: d.vx, vy: d.vy, tick, end: { x: s.x, y: s.y, n: s.n, sunk: s.sunk, water: s.water }, strokes: b.strokes, done: b.done });
-    this.check();
+    const from = this.balls.map(({ x, y, on, done }) => ({ x, y, on, done })), r = G.runWorld(this.level, from, p, d.vx, d.vy, tick), me = this.balls[p];
+    r.balls.forEach((q, i) => { if (!q) return; const b = this.balls[i]; b.x = q.x; b.y = q.y; b.on = q.on; if (q.sunk) b.sunk = b.done = true; });
+    me.strokes = Math.min(G.MAX_STROKES, me.strokes + (r.balls[p].water ? 2 : 1));
+    if (me.strokes >= G.MAX_STROKES) me.done = true;
+    const ids = (k) => r.balls.map((q, i) => (q?.[k] ? i : -1)).filter((i) => i >= 0);
+    this.next(r.n / G.TICKS_PER_MS + 150);
+    this.emit({ k: 'shot', p, vx: d.vx, vy: d.vy, tick, from, n: r.n, water: ids('water'), home: ids('home'), ...this.state() });
   }
-  check() {
-    if (this.over || this.adv || !this.balls.every((b) => b.done)) return;
-    clearTimeout(this.timer);
-    this.balls.forEach((b, i) => this.scores[i].push(b.strokes || G.MAX_STROKES));
-    const wait = Math.max(0, ...this.balls.map((b) => b.busy - Date.now())) + 700;
-    this.adv = setTimeout(() => {
-      if (this.over) return;
-      this.emit({ k: 'card', hi: this.hi, scores: this.scores });
-      this.adv = setTimeout(() => (this.hi + 1 < this.holes.length ? this.nextHole() : this.end()), 2600);
-    }, wait);
-  }
-  totals() { return this.scores.map((s) => s.reduce((a, b) => a + b, 0)); }
   end() {
-    const t = this.totals(), best = Math.min(...t.filter((_, i) => !this.out[i]));
+    if (this.over) return;
+    const t = this.scores.map((s) => s.reduce((a, b) => a + b, 0)), live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
+    const top = Math.max(...live.map((i) => this.pts[i])), a = live.filter((i) => this.pts[i] === top), min = Math.min(...a.map((i) => t[i])), w = a.filter((i) => t[i] === min);
     this.stop();
-    this.finish({ winners: t.map((_, i) => i).filter((i) => !this.out[i] && t[i] === best), scores: t, reason: 'wenigste Schläge' });
+    this.finish({ winners: w, scores: this.n > 1 ? this.pts : t, reason: a.length > w.length ? 'gleich viele Punkte, aber weniger Schläge' : 'meiste Punkte' });
   }
   forfeit(p) {
     this.out[p] = true;
     const left = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
     if (left.length <= 1) { this.stop(); this.finish({ winners: left, reason: 'aufgegeben' }); return; }
-    const b = this.balls[p];
-    if (!b.done) { b.done = true; b.strokes = G.MAX_STROKES; b.busy = 0; }
-    this.emit({ k: 'out', p });
-    this.check();
+    const b = this.balls[p]; b.done = true; b.on = false;
+    if (this.turn === p) this.next();
+    this.emit({ k: 'out', p, ...this.state() });
   }
-  snap() {
-    return { holes: this.holes, hi: this.hi, start: this.start, ends: this.ends, scores: this.scores, out: this.out,
-      balls: this.balls.map(({ x, y, strokes, done, sunk }) => ({ x, y, strokes, done, sunk })) };
-  }
+  state() { return { balls: this.balls.map((b) => ({ ...b })), turn: this.turn, deadline: this.deadline }; }
+  snap() { return { holes: this.holes, hi: this.hi, start: this.start, scores: this.scores, pts: this.pts, out: this.out, ...this.state() }; }
+  pause() { if (this.over || this.adv) return; this.left = Math.max(4000, this.deadline - Date.now()); clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; if (this.turn >= 0 && !this.adv) this.arm(this.left); }
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.adv); }
 }
 
@@ -153,44 +162,50 @@ export class Kicker {
   constructor(o) {
     Object.assign(this, o);
     this.m = K.KICKER_MODES[this.mode];
-    this.score = [0, 0]; this.shots = 0; this.forms = ['zwei', 'zwei'];
+    this.score = [0, 0]; this.shots = 0; this.forms = [['zwei', 'mauer'], ['zwei', 'mauer']]; // je Seite: eigener Anstoß, fremder Anstoß
     this.turn = this.first % 2;
-    this.pos = K.kickoff(this.forms, this.m.balls);
+    this.kickoff();
     this.arm(this.m.secs * 1000 + 6000); // Zeit für die Aufstellung
   }
+  kickoff() { this.pos = K.kickoff(this.forms.map((f, p) => f[p === this.turn ? 0 : 1]), this.m.balls); this.newTurn(); }
+  newTurn() { this.passes = this.m.passes; this.hold = null; }
   // wait: so lange rollt es auf den Handys noch
   arm(ms, wait = 0) {
     clearTimeout(this.timer); clearTimeout(this.botTimer);
     this.busy = Date.now() + wait;
     this.deadline = this.busy + ms;
     this.timer = setTimeout(() => this.skip(), wait + ms + 500);
-    if (this.turn === this.bot) this.botTimer = setTimeout(() => { const s = K.botShot(this.pos, this.bot); this.shoot(this.bot, s.i, s.vx, s.vy); }, wait + 900);
+    if (this.turn === this.bot) this.botTimer = setTimeout(() => { const s = K.botShot(this.pos, this.bot, { pass: this.passes > 0, hold: this.hold }); this.shoot(this.bot, s.i, s.vx, s.vy); }, wait + 900);
   }
   get golden() { return this.shots >= this.m.shots; }
   skip() {
     if (this.over || this.paused) return;
     this.shots++;
     if (this.decide()) { this.emit({ k: 'skip', ...this.state() }); return; }
-    this.turn = 1 - this.turn; this.arm(this.m.secs * 1000);
+    this.turn = 1 - this.turn; this.newTurn(); this.arm(this.m.secs * 1000);
     this.emit({ k: 'skip', ...this.state() });
   }
   input(p, d) {
     if (this.over || this.paused) return;
-    if (d.k === 'form' && Object.hasOwn(K.FORMS, d.f)) { // gilt ab dem nächsten Anstoß, vor dem ersten Schuss sofort
-      this.forms[p] = d.f;
-      if (!this.shots) this.pos = K.kickoff(this.forms, this.m.balls);
-      this.emit({ k: 'form', forms: this.forms, pos: this.shots ? null : this.pos });
+    if (d.k === 'form' && (d.w === 0 || d.w === 1) && Object.hasOwn(K.FORMS, d.f)) { // gilt ab dem nächsten Anstoß, vor dem ersten Schuss sofort
+      this.forms[p][d.w] = d.f;
+      if (!this.shots && !this.touched) this.kickoff();
+      this.emit({ k: 'form', forms: this.forms, pos: this.shots || this.touched ? null : this.pos });
     } else if (d.k === 'shot') this.shoot(p, d.i, d.vx, d.vy);
   }
   shoot(p, i, vx, vy) {
     if (this.over || this.paused || p !== this.turn || Date.now() < this.busy - 250) return;
     if (!Number.isInteger(i) || i < p * 5 || i > p * 5 + 4 || !int(vx, K.MAX_V) || !int(vy, K.MAX_V) || vx * vx + vy * vy > (K.MAX_V + 2) ** 2) return;
-    const from = this.pos, r = K.run(from, i, vx, vy);
-    this.shots++;
-    if (r.goal >= 0) { this.score[r.goal]++; this.turn = 1 - r.goal; this.pos = K.kickoff(this.forms, this.m.balls); } else { this.turn = 1 - p; this.pos = r.pos; }
+    const from = this.pos, opt = { pass: this.passes > 0, hold: this.hold }, r = K.run(from, i, vx, vy, opt);
+    this.touched = true;
+    if (r.stuck) { this.pos = r.pos; this.passes--; this.hold = r.stuck; } // angespielt: gleiche Seite noch mal
+    else {
+      this.shots++;
+      if (r.goal >= 0) { this.score[r.goal]++; this.turn = 1 - r.goal; this.kickoff(); } else { this.turn = 1 - p; this.pos = r.pos; this.newTurn(); }
+    }
     const ms = r.ticks * K.DT * 1000 + (r.goal >= 0 ? 1500 : 150);
     if (!this.decide(ms)) this.arm(this.m.secs * 1000, ms);
-    this.emit({ k: 'shot', p, i, vx, vy, from, goal: r.goal, ...this.state() });
+    this.emit({ k: 'shot', p, i, vx, vy, from, opt, goal: r.goal, ...this.state() });
   }
   decide(ms = 0) {
     const [a, b] = this.score, top = Math.max(a, b);
@@ -201,7 +216,7 @@ export class Kicker {
     return true;
   }
   done() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
-  state() { return { pos: this.pos, turn: this.turn, deadline: this.deadline, score: this.score, left: this.m.shots - this.shots }; }
+  state() { return { pos: this.pos, turn: this.turn, deadline: this.deadline, score: this.score, left: this.m.shots - this.shots, hold: this.hold, passes: this.passes }; }
   pause() { if (this.over) return; this.left = Math.max(3000, this.deadline - Date.now()); clearTimeout(this.timer); clearTimeout(this.botTimer); this.deadline = 0; this.paused = true; }
   resume() { if (this.over) return; this.paused = false; this.arm(this.left); }
   forfeit(p) { if (this.res) { this.done(); return; } if (this.over) return; this.stop(); this.finish({ winners: [1 - p], scores: [...this.score], reason: 'aufgegeben' }); }
@@ -268,14 +283,15 @@ export class Rampe extends Lanes {
   seed = Math.floor(Math.random() * 1000);
   get balls() { return R.RAMPE_MODES[this.mode].balls; }
   secs() { return this.balls * 12; }
-  fresh() { return { pts: [] }; }
+  fresh() { return { pts: [], mi: [0, 0] }; }
   valid(d) { return R.validThrow(d); }
   roll(x, { a, p }) {
-    const gold = R.goldCup(this.seed, x.pts.length), l = R.land({ a, p }, gold);
+    const bon = R.bonuses(this.seed, x.mi, x.pts.length), l = R.land({ a, p }, bon);
+    if (l.slot >= 0) x.mi[l.slot]++;
     x.pts.push(l.pts); x.total += l.pts; x.done = x.pts.length >= this.balls;
-    return { roll: { a, p, gold, pts: l.pts }, ms: R.THROW_MS };
+    return { roll: { a, p, bon, pts: l.pts }, ms: R.THROW_MS };
   }
-  one({ pts, total, done, out }) { return { pts, total, done, out }; }
+  one({ pts, total, done, out, mi }) { return { pts, total, done, out, mi }; }
   snap() { return { ...super.snap(), seed: this.seed }; }
 }
 
@@ -287,61 +303,124 @@ export class Blech {
     this.kinds = Array.from({ length: this.n }, (_, i) => i % 3);
     this.out = Array(this.n).fill(false);
     this.score = Array(this.n).fill(0);
-    this.round = -1; this.seq = 0;
-    this.newRound();
-    this.a.wait = 7;
-    this.prev = performance.now(); this.acc = 0;
-    this.loop = setInterval(() => this.run(), 1000 / 60);
+    this.round = 0;
+    this.st = S.newRound(this.kinds, this.out.map((x) => !x), 0);
+    this.plan(0, 8000); // Zeit für die Roboterwahl
   }
-  newRound() { this.round++; this.a = S.newArena(this.n, this.kinds, this.out.map((o) => !o), this.round); this.over1 = 0; }
-  get picking() { return this.round === 0 && this.a.wait > 1.5; }
-  run() {
-    const now = performance.now();
-    this.acc = Math.min(0.1, this.acc + (now - this.prev) / 1000);
-    this.prev = now;
-    if (this.paused || this.over) { this.acc = 0; return; }
-    const ev = [];
-    while (this.acc >= 1 / 60 && !this.over) {
-      this.acc -= 1 / 60;
-      if (this.bot >= 0) S.botDrive(this.a, this.bot);
-      ev.push(...S.stepArena(this.a, 1 / 60));
-      const up = this.a.b.map((b, i) => (b.up ? i : -1)).filter((i) => i >= 0);
-      if (!this.over1 && up.length <= 1) {
-        this.over1 = 1.6; // fallen alle gleichzeitig, gibt es keinen Punkt
-        if (up.length) { this.score[up[0]]++; ev.push('win' + up[0]); } else ev.push('none');
-      } else if (this.over1 && (this.over1 -= 1 / 60) <= 0) {
-        const best = Math.max(...this.score.filter((_, i) => !this.out[i]));
-        if (best >= this.wins || this.round >= 24) {
-          this.stop(); this.emit(this.frame(ev));
-          this.finish({ winners: this.score.map((_, i) => i).filter((i) => !this.out[i] && this.score[i] === best), scores: this.score, reason: `${best} Runden gewonnen` });
-          return;
-        }
-        this.newRound(); ev.push('round');
-      }
-    }
-    if (++this.seq % 2 === 0 || ev.length) this.emit(this.frame(ev), true);
-  }
-  frame(ev = []) {
-    const r = (v) => Math.round(v * 10) / 10, q = (v) => Math.round(v * 100) / 100, a = this.a;
-    return { k: 'f', t: Date.now(), n: this.round, R: r(a.r), post: a.post, w: q(Math.max(0, a.wait)), pick: this.picking, g: this.score, it: a.item ? [a.item.k, r(a.item.x), r(a.item.y)] : null, oil: a.oil.map((o) => [r(o.x), r(o.y), o.by]),
-      b: a.b.map((b) => [r(b.x), r(b.y), q(b.dx), q(b.dy), b.up ? 1 : 0, b.k, b.dent, b.ram > 0 ? 1 : 0, q(b.cool), b.buff]), ...(ev.length ? { e: [...new Set(ev)] } : {}) };
-  }
+  get pick() { return this.round === 0 && this.st.turn === 0; }
+  plan(wait = 0, extra = 0) { this.acts = Array(this.n).fill(null); this.done = this.st.b.map((b, i) => !b.up || i === this.bot); this.arm(S.PLAN * 1000 + extra, wait); }
+  arm(ms, wait = 0) { clearTimeout(this.timer); this.busy = Date.now() + wait; this.deadline = this.busy + ms; this.timer = setTimeout(() => this.fight(), wait + ms + 500); }
   input(p, d) {
+    if (this.over || this.paused || this.done[p] || Date.now() < this.busy - 250) return;
+    if (d.k === 'pick' && this.pick && Number.isInteger(d.b) && d.b >= 0 && d.b < S.BOTS.length) {
+      this.kinds[p] = d.b; this.st = S.newRound(this.kinds, this.out.map((x) => !x), 0); this.emit({ k: 'pick', st: this.st });
+    } else if (d.k === 'act' && S.validAct(d)) {
+      this.acts[p] = { a: d.a, x: d.x, y: d.y }; this.done[p] = true;
+      if (this.done.every(Boolean)) this.fight(); else this.emit({ k: 'ready', done: this.done }); // was geplant ist, bleibt geheim
+    }
+  }
+  fight() {
     if (this.over || this.paused) return;
-    const b = this.a.b[p];
-    if (d.k === 'pick' && this.picking && Number.isInteger(d.b) && d.b >= 0 && d.b < S.BOTS.length) { this.kinds[p] = d.b; b.k = d.b; return; }
-    if (Number.isFinite(d.x) && Number.isFinite(d.y)) { const l = Math.max(1, Math.hypot(d.x, d.y)); b.ix = d.x / l; b.iy = d.y / l; }
-    if (d.ram) S.ram(this.a, p);
+    if (this.bot >= 0 && this.st.b[this.bot].up) this.acts[this.bot] = S.botAct(this.st, this.bot);
+    const from = this.st, acts = this.acts, r = S.runFight(from, acts), up = r.st.b.map((b, i) => (b.up ? i : -1)).filter((i) => i >= 0);
+    let ms = r.n * S.DT * 1000 + 400, win = null;
+    this.st = r.st;
+    if (up.length <= 1) { // alle gleichzeitig raus: kein Punkt
+      win = up.length ? up[0] : -1; ms += 1900;
+      if (win >= 0) this.score[win]++;
+      this.round++;
+      const live = this.score.map((_, i) => i).filter((i) => !this.out[i]), best = Math.max(...live.map((i) => this.score[i]));
+      if (best >= this.wins || this.round >= 15) {
+        this.stop(); this.res = { winners: live.filter((i) => this.score[i] === best), scores: this.score, reason: best === 1 ? '1 Runde gewonnen' : `${best} Runden gewonnen` };
+        this.endTimer = setTimeout(() => this.finishNow(), ms);
+        this.done = this.done.map(() => true); this.deadline = 0;
+        this.emit({ k: 'fight', from, acts, win, ...this.state() });
+        return;
+      }
+      this.st = S.newRound(this.kinds, this.out.map((x) => !x), this.round);
+    }
+    this.plan(ms);
+    this.emit({ k: 'fight', from, acts, win, ...this.state() });
   }
-  pause() { this.paused = true; }
-  resume() { this.paused = false; }
+  finishNow() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
+  state() { return { st: this.st, round: this.round, score: this.score, done: this.done, deadline: this.deadline, pick: this.pick }; }
+  snap() { return { ...this.state(), wins: this.wins }; }
+  pause() { if (this.over) return; this.left = Math.max(4000, this.deadline - Date.now()); clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.arm(this.left); }
   forfeit(p) {
-    this.out[p] = true; this.a.b[p].up = false;
+    if (this.res) { this.finishNow(); return; }
+    if (this.over) return;
+    this.out[p] = true; this.st = { ...this.st, b: this.st.b.map((b, i) => (i === p ? { ...b, up: false, hp: 0 } : b)) }; this.acts[p] = null; this.done[p] = true;
     const left = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-    if (left.length <= 1) { this.stop(); this.finish({ winners: left, scores: this.score, reason: 'aufgegeben' }); }
+    if (left.length <= 1) { this.stop(); this.finish({ winners: left, scores: this.score, reason: 'aufgegeben' }); return; }
+    this.emit({ k: 'out', p, ...this.state() });
+    if (this.done.every(Boolean) || this.st.b.filter((b) => b.up).length <= 1) this.fight();
   }
-  snap() { return { ...this.frame(), wins: this.wins }; }
-  stop() { this.over = true; clearInterval(this.loop); }
+  stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.endTimer); }
 }
 
-export const GAMES = { golf: Golf, kicker: Kicker, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier };
+// Gemeinsames für Zugspiele zu zweit: Uhr mit Pause, Aufgeben.
+class Duel {
+  static min = 2; static max = 2;
+  constructor(o) { Object.assign(this, o); this.turn = this.first % 2; }
+  arm(ms, wait = 0) {
+    clearTimeout(this.timer); clearTimeout(this.botTimer);
+    this.busy = Date.now() + wait; this.deadline = this.busy + ms;
+    this.timer = setTimeout(() => this.late(), wait + ms + 500);
+    if (this.turn === this.bot) this.botTimer = setTimeout(() => this.botMove(), wait + 900);
+  }
+  ok(p) { return !this.over && !this.paused && p === this.turn && Date.now() >= this.busy - 250; }
+  pause() { if (this.over) return; this.left = Math.max(3000, this.deadline - Date.now()); clearTimeout(this.timer); clearTimeout(this.botTimer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.arm(this.left); }
+  forfeit(p) { if (this.res) { this.done(); return; } if (this.over) return; this.stop(); this.finish({ winners: [1 - p], reason: 'aufgegeben' }); }
+  close(res, ms) { this.stop(); this.turn = -1; this.deadline = 0; this.res = res; this.endTimer = setTimeout(() => this.done(), ms); }
+  done() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
+  snap() { return this.state(); }
+  stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botTimer); clearTimeout(this.endTimer); }
+}
+export class Reversi extends Duel {
+  static modes = V.REVERSI_MODES;
+  constructor(o) { super(o); this.board = V.newField(); this.secs = V.REVERSI_MODES[this.mode].secs; this.last = null; this.arm(this.secs * 1000); }
+  botMove() { this.play(this.bot, V.reversiBot(this.board, this.bot)); }
+  late() { const m = V.moves(this.board, this.turn); this.play(this.turn, m[Math.floor(Math.random() * m.length)]); } // Zeit um: zufälliger Zug
+  input(p, d) { if (d.k === 'put' && this.ok(p)) this.play(p, d.i); }
+  play(p, i) {
+    if (this.over || this.paused || !V.flips(this.board, p, i).length) return;
+    const flips = V.put(this.board, p, i);
+    this.last = i; this.passed = false;
+    if (V.moves(this.board, 1 - p).length) this.turn = 1 - p; else if (V.moves(this.board, p).length) this.passed = true;
+    else { const [a, b] = V.count(this.board); this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Korken' }, 1600); }
+    if (!this.over) this.arm(this.secs * 1000, 500);
+    this.emit({ k: 'put', p, i, flips, ...this.state() });
+  }
+  state() { return { board: this.board, turn: this.turn, deadline: this.deadline, last: this.last, passed: !!this.passed }; }
+}
+export class Becher extends Duel {
+  static modes = C.BECHER_MODES;
+  constructor(o) { super(o); this.total = C.BECHER_MODES[this.mode].cups; this.cups = [C.rack(this.total), C.rack(this.total)]; this.balls = C.BALLS; this.hits = 0; this.turns = 0; this.arm(25000); }
+  botMove() { this.throw(this.bot, C.tossBot(this.cups[1 - this.bot])); }
+  late() { if (this.over || this.paused) return; this.balls = 1; this.after(0); this.emit({ k: 'skip', ...this.state() }); }
+  input(p, d) { if (d.k === 'toss' && this.ok(p) && C.validToss(d)) this.throw(p, { a: d.a, p: d.p }); }
+  throw(p, d) {
+    if (this.over || this.paused || p !== this.turn) return;
+    const from = this.cups[1 - p], l = C.toss(from, d), ms = (C.FLY + 0.65) * 1000;
+    if (l.hit >= 0) { this.cups[1 - p] = from.filter((_, i) => i !== l.hit); this.hits++; }
+    if (!this.cups[1 - p].length) this.close({ winners: [p], scores: this.score(), reason: 'alle Becher getroffen' }, ms + 500); else this.after(ms);
+    this.emit({ k: 'toss', p, d, from, ...this.state() });
+  }
+  after(ms) {
+    this.again = false;
+    if (--this.balls <= 0) { // beide getroffen: gleich noch mal
+      const foe = 1 - this.turn, n = this.cups[foe].length;
+      if ([1, 3, 6].includes(n) && n < this.total) this.cups[foe] = C.rack(n); // neu aufstellen
+      if (this.hits === C.BALLS) this.again = true; else this.turn = foe;
+      this.balls = C.BALLS; this.hits = 0;
+      if (++this.turns >= C.TURNS) { const [a, b] = this.score(); this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Treffer' }, ms + 500); return; }
+    }
+    this.arm(25000, ms);
+  }
+  score() { return [this.total - this.cups[1].length, this.total - this.cups[0].length]; }
+  state() { return { cups: this.cups, total: this.total, turn: this.turn, balls: this.balls, again: !!this.again, deadline: this.deadline }; }
+}
+
+export const GAMES = { golf: Golf, kicker: Kicker, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };

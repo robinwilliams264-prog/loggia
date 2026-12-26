@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreCard, needsRack, runRoll, validRoll } from '../shared/bowling.js';
-import { land, CUPS } from '../shared/rampe.js';
-import { newArena, stepArena, botDrive } from '../shared/blech.js';
-import { Blech, Bowling, Rampe } from '../server/games.js';
+import { land, CUPS, bonuses } from '../shared/rampe.js';
+import * as S from '../shared/blech.js';
+import { Blech, Bowling, Rampe, Golf, Reversi, Becher } from '../server/games.js';
+import * as GG from '../shared/golf.js';
+import * as V from '../shared/reversi.js';
+import * as C from '../shared/becher.js';
 
 test('Bowling: Punkte nach Regel', () => {
   assert.equal(scoreCard(Array(12).fill(10), 10).total, 300);
@@ -29,24 +32,33 @@ test('Rampe: jede Tasche erreichbar', () => {
   const s = new Set(); for (let a = -1000; a <= 1000; a += 20) for (let p = 0; p <= 1000; p += 10) s.add(land({ a, p }).pts);
   assert.deepEqual([...s].sort((x, y) => x - y), [0, 10, 20, 30, 40, 50, 100]); assert.equal(CUPS.length, 6);
 });
-test('Blech: jede Runde endet', () => {
-  const t = [];
-  for (let r = 0; r < 60; r++) {
-    const n = 2 + (r % 3), a = newArena(n, Array.from({ length: n }, (_, i) => (i + r) % 3), Array(n).fill(true), r); let i = 0;
-    while (a.b.filter((b) => b.up).length > 1) { for (let k = 0; k < n; k++) botDrive(a, k); stepArena(a, 1 / 60); assert.ok(++i < 60 * 75); }
-    t.push(i / 60);
+test('Blech: jede Runde endet, Rechnung wiederholbar, Schild und Wasser wirken', () => {
+  const t = [], wins = [0, 0, 0];
+  for (let g = 0; g < 300; g++) {
+    const n = 2 + (g % 3); let st = S.newRound(Array.from({ length: n }, (_, i) => (i + g) % 3), Array(n).fill(true), g), k = 0;
+    while (st.b.filter((b) => b.up).length > 1) {
+      const acts = st.b.map((b, i) => (b.up ? S.botAct(st, i) : null)); for (const a of acts) assert.ok(!a || S.validAct(a), JSON.stringify(a));
+      const r = S.runFight(st, acts); if (g < 20) assert.deepEqual(r, S.runFight(structuredClone(st), acts)); st = r.st; assert.ok(++k < 40);
+    }
+    const w = st.b.find((b) => b.up); if (w) wins[w.k]++; t.push(k);
   }
-  console.log('  Rundendauer Schnitt', (t.reduce((x, y) => x + y) / 60).toFixed(1), 's, längste', Math.max(...t).toFixed(1));
+  console.log('  Züge pro Runde', (t.reduce((x, y) => x + y) / 300).toFixed(1), 'höchstens', Math.max(...t), 'Siege Tonne/Mofa/Toaster', wins);
+  assert.ok(Math.min(...wins) > 25);
+  const at = (x, y) => ({ k: 1, x, y, hp: 100, up: true }), st = { r: S.R0, turn: 0, rocks: [], b: [at(180, 300), at(180, 200)] }, shot = { a: 0, x: 0, y: -100 };
+  const a = S.runFight(st, [shot, null]).st.b[1], b = S.runFight(st, [shot, { a: 2, x: 0, y: 0 }]).st.b[1], c = S.runFight(st, [shot, { a: 3, x: 50, y: 0 }]).st.b[1];
+  assert.ok(a.hp < 70 && a.y < 180); assert.ok(b.hp > a.hp + 20); assert.equal(c.hp, 100);
+  assert.ok(!S.runFight(st, [{ a: 3, x: 0, y: 100 }, null]).st.b[0].up); // ins Wasser gesprungen
+  for (const bad of [{ a: 4, x: 1, y: 1 }, { a: 0, x: 0, y: 0 }, { a: 0, x: 200, y: 0 }, { a: 0, x: 0.5, y: 1 }, { a: 'x', x: 1, y: 1 }]) assert.ok(!S.validAct(bad));
 });
 test('Klassen: Partien kommen zu genau einem Ergebnis', async () => {
   const ends = [], o = (x) => ({ bot: -1, first: 0, emit() {}, finish: (r) => ends.push(r), ...x });
   const b = new Bowling(o({ mode: 'drei', n: 2 }));
   for (const i of [0, 1]) for (let k = 0; k < 9; k++) { b.p[i].busy = 0; b.input(i, { k: 'roll', x: i ? 20 : 100, a: i ? -100 : 4, v: 700, s: 0 }); }
   for (const x of b.p) { assert.ok(x.done); x.busy = 0; }
-  const r = new Rampe(o({ mode: 'kurz', n: 3 }));
-  for (let i = 0; i < 3; i++) for (let k = 0; k < 6; k++) { r.p[i].busy = 0; r.input(i, { k: 'roll', a: 0, p: i === 2 ? 0 : 596 }); }
+  const r = new Rampe(o({ mode: 'eins', n: 3 }));
+  for (let i = 0; i < 3; i++) for (let k = 0; k < 9; k++) { r.p[i].busy = 0; r.input(i, { k: 'roll', a: 0, p: i === 2 ? 0 : 596 }); }
   const s = new Blech(o({ mode: 'zwei', n: 3 })); s.forfeit(0); assert.equal(s.over, undefined); s.forfeit(2);
-  assert.deepEqual(ends[0].winners, [1]);
+  assert.deepEqual(ends[0].winners, [1]); assert.ok(r.p[0].mi[0] <= 9);
   await new Promise((x) => setTimeout(x, 4500));
   assert.equal(ends.length, 3);
   assert.deepEqual(ends.find((e) => e.scores.length === 2).winners, [0]);
@@ -54,7 +66,6 @@ test('Klassen: Partien kommen zu genau einem Ergebnis', async () => {
 });
 
 import { VIER_MODES, newBoard, pullOut, canPull } from '../shared/vier.js';
-import { goldCup } from '../shared/rampe.js';
 import { kickoff } from '../shared/kicker.js';
 import { Vier, Kicker } from '../server/games.js';
 test('Joker: Spalte rutscht, Reihe zählt, nur einmal', () => {
@@ -66,23 +77,89 @@ test('Joker: Spalte rutscht, Reihe zählt, nur einmal', () => {
   g.input(0, { k: 'drop', c: 0 }); g.input(1, { k: 'drop', c: 1 }); g.input(0, { k: 'pull', c: 0 });
   assert.equal(g.board[0], -1); assert.equal(g.turn, 1); assert.deepEqual(g.jokers, [0, 1]); g.stop();
 });
-test('Goldtasche: nur echte Taschen, zählt doppelt', () => {
-  for (let i = 0; i < 200; i++) assert.ok(goldCup(i, i % 15) in [0, 1, 2, 3, 4]);
-  const p = 593; assert.equal(land({ a: 0, p }, 3).pts, 80); assert.equal(land({ a: 0, p }, 0).pts, 40);
+test('Rampe: Bonus bleibt bis zum Treffer, in Runde 3 zwei verschiedene', () => {
+  for (let i = 0; i < 300; i++) { assert.equal(bonuses(i, [i % 9, 0], 5).length, 1); const [a, b] = bonuses(i, [i % 9, i % 5], 20); assert.ok(a.cup !== b.cup && [a, b].every((q) => q.cup >= 0 && q.cup < 5 && [2, 3].includes(q.f))); }
+  const p = 593; assert.equal(land({ a: 0, p }, [{ cup: 3, f: 3 }]).pts, 120); assert.equal(land({ a: 0, p }, [{ cup: 0, f: 2 }]).pts, 40);
+  const g = new Rampe({ mode: 'eins', n: 1, bot: -1, first: 0, emit() {}, finish() {} }), b0 = bonuses(g.seed, [0, 0], 0);
+  g.input(0, { k: 'roll', a: 0, p: 0 }); assert.deepEqual(g.p[0].mi, [0, 0]); assert.deepEqual(bonuses(g.seed, g.p[0].mi, 1), b0); g.stop();
 });
-test('Tischfußball: nur eigene Korken, nur am Zug, Aufstellung, genau ein Ergebnis', async () => {
-  const ev = [], res = [], g = new Kicker({ mode: 'chaos', n: 2, bot: -1, first: 0, emit: (d) => ev.push(structuredClone(d)), finish: (r) => res.push(r) });
-  g.input(1, { k: 'form', f: 'sturm' }); assert.deepEqual(g.pos, kickoff(['zwei', 'sturm'], 2)); g.input(1, { k: 'form', f: '__proto__' }); assert.equal(g.forms[1], 'sturm');
+const mk = (T, x) => { const ev = [], res = []; return { ev, res, g: new T({ n: 2, bot: -1, first: 0, emit: (d) => ev.push(structuredClone(d)), finish: (r) => res.push(r), ...x }) }; };
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+test('Tischfußball: nur eigene Korken, nur am Zug, zwei Aufstellungen, genau ein Ergebnis', async () => {
+  const { ev, res, g } = mk(Kicker, { mode: '5-0-2' });
+  g.input(1, { k: 'form', w: 1, f: 'sturm' }); assert.deepEqual(g.pos, kickoff(['zwei', 'sturm'], 2)); g.input(1, { k: 'form', w: 1, f: '__proto__' }); g.input(1, { k: 'form', w: 7, f: 'zwei' }); assert.deepEqual(g.forms[1], ['zwei', 'sturm']);
   for (const bad of [[1, 5, 0, 300], [0, 5, 0, -300], [0, 3, 0, -5000], [0, 3, 1000, 1000], [0, 3, 0.5, 1], [0, 'x', 0, 1]]) g.input(bad[0], { k: 'shot', i: bad[1], vx: bad[2], vy: bad[3] });
   assert.equal(g.shots, 0);
   g.input(0, { k: 'shot', i: 0, vx: 100, vy: 0 }); assert.equal(g.shots, 1); assert.equal(g.turn, 1);
   g.input(1, { k: 'shot', i: 5, vx: 100, vy: 0 }); assert.equal(g.shots, 1); // rollt noch
   g.pause(); g.resume(); g.score = [4, 0]; g.turn = 0; g.busy = 0; g.pos[10] = [170, 60]; g.pos[3] = [170, 110]; g.pos[5] = [40, 40]; g.pos[8] = [40, 300]; g.pos[7] = [80, 300]; g.pos[6] = [300, 300];
   g.input(0, { k: 'shot', i: 3, vx: 0, vy: -900 }); assert.equal(ev.at(-1).goal, 0); assert.equal(ev.at(-1).turn, -1);
-  g.forfeit(0); await new Promise((r) => setTimeout(r, 50)); assert.equal(res.length, 1); assert.deepEqual(res[0].winners, [0]); assert.ok(JSON.stringify(ev.at(-1)).length < 2000);
+  g.forfeit(0); await nap(50); assert.equal(res.length, 1); assert.deepEqual(res[0].winners, [0]); assert.ok(JSON.stringify(ev.at(-1)).length < 2000);
+});
+test('Tischfußball: Pass klebt am Mitspieler, gleiche Seite noch mal, dann ist Schluss', () => {
+  const set = () => [[60, 500], [100, 500], [240, 500], [170, 400], [170, 250], [30, 40], [70, 40], [270, 40], [310, 40], [310, 90], [170, 360]];
+  const { ev, g } = mk(Kicker, { mode: '3-1-1' }); g.pos = set();
+  g.input(0, { k: 'shot', i: 3, vx: 0, vy: -700 });
+  assert.deepEqual(g.hold, { d: 4, b: 10 }); assert.equal(g.turn, 0); assert.equal(g.passes, 0); assert.equal(g.shots, 0); assert.ok(Math.hypot(g.pos[10][0] - g.pos[4][0], g.pos[10][1] - g.pos[4][1]) < 32);
+  g.busy = 0; g.input(0, { k: 'shot', i: 4, vx: 0, vy: -900 }); // Ball geht dorthin, wohin gezielt wird
+  assert.equal(ev.at(-1).goal, 0); assert.deepEqual(g.score, [1, 0]); assert.equal(g.turn, 1); assert.equal(g.passes, 1); assert.equal(g.hold, null); g.stop();
+  const z = mk(Kicker, { mode: '3-0-1' }).g; z.pos = set(); z.input(0, { k: 'shot', i: 3, vx: 0, vy: -700 }); assert.equal(z.hold, null); assert.equal(z.turn, 1); z.stop();
+  const q = mk(Kicker, { mode: '3-2-1' }).g; q.pos = set(); q.pos[9] = [170, 310]; q.input(0, { k: 'shot', i: 3, vx: 0, vy: -700 }); assert.equal(q.turn, 1, 'Gegner war dazwischen'); q.stop();
+});
+test('Minigolf: wegschießen, Platz besetzt heißt zurück zum Abschlag, sonst zurück auf den alten Platz', () => {
+  const l = { tee: [180, 550], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], hole: [20, 20], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]], water: [{ x: 100, y: 200, w: 160, h: 60 }] };
+  const me = { x: 180, y: 420, on: true }, foe = { x: 180, y: 290, on: true }; let home = 0, back = 0;
+  for (let v = 150; v < 600; v += 10) for (const x of [180, 182, 185]) {
+    const from = [{ ...me, x }, foe], r = GG.runWorld(l, from, 0, 0, -v, 0), [a, b] = r.balls;
+    assert.deepEqual(r, GG.runWorld(l, structuredClone(from), 0, 0, -v, 0));
+    if (!b.water) continue;
+    const d = Math.hypot(a.x - foe.x, a.y - foe.y);
+    if (b.home) { home++; assert.ok(d < GG.BALL * 2 && !b.on); } else { back++; assert.deepEqual([b.x, b.y, b.on], [180, 290, true]); }
+  }
+  console.log('  ins Wasser geschossen:', home, 'zum Abschlag,', back, 'auf den alten Platz'); assert.ok(home > 0 && back > 0);
+  const far = GG.runWorld(l, [{ x: 40, y: 500, on: true }, foe, { x: 180, y: 420, on: false }], 0, 0, -200, 0); assert.deepEqual([far.balls[1].x, far.balls[1].y], [180, 290]); assert.equal(far.balls[2], null);
+});
+test('Minigolf: reihum, Strafschlag, Zeit um, Punkte pro Loch', async () => {
+  for (const [m, n] of [['3-leicht', 3], ['5-mittel', 5], ['5-schwer', 5]]) { const { g } = mk(Golf, { mode: m }); assert.equal(new Set(g.holes).size, n); assert.ok(g.holes.every((i) => GG.LEVELS[i].diff === m.split('-')[1])); g.stop(); }
+  const { ev, res, g } = mk(Golf, { mode: '3-leicht', n: 3 }); clearTimeout(g.timer); g.busy = 0;
+  assert.equal(g.turn, 0); g.input(1, { k: 'shot', vx: 0, vy: -200 }); assert.equal(ev.length, 0);
+  g.input(0, { k: 'shot', vx: 9999, vy: 0 }); assert.equal(ev.length, 0);
+  g.input(0, { k: 'shot', vx: 0, vy: -60, tick: 3 }); assert.equal(g.turn, 1); assert.equal(g.balls[0].strokes, 1); assert.ok(g.balls[0].on);
+  g.input(1, { k: 'shot', vx: 0, vy: -200 }); assert.equal(g.balls[1].strokes, 0, 'rollt noch');
+  g.skip(); assert.equal(g.balls[1].strokes, 1); assert.equal(g.turn, 2); g.pause(); g.resume();
+  g.forfeit(2); assert.equal(g.turn, 0);
+  for (let i = 0; i < 40 && g.turn >= 0; i++) g.skip();
+  assert.equal(g.turn, -1); assert.deepEqual(g.pts, [1, 1, 0]); assert.deepEqual(g.scores.map((s) => s[0]), [8, 8, 8]);
+  g.pts = [2, 2, 5]; g.scores = [[3, 3], [3, 2], [1, 1]]; g.end(); await nap(20); assert.deepEqual(res[0].winners, [1]);
+});
+test('Blechschaden: Zug bleibt geheim, alle zugleich, genau ein Ergebnis', async () => {
+  const { ev, res, g } = mk(Blech, { mode: 'eins' });
+  g.input(1, { k: 'pick', b: 2 }); assert.equal(g.st.b[1].k, 2); g.input(1, { k: 'pick', b: 9 }); assert.equal(g.kinds[1], 2);
+  g.input(0, { k: 'act', a: 0, x: 0, y: -100 }); assert.deepEqual(ev.at(-1), { k: 'ready', done: [true, false] }); assert.ok(!JSON.stringify(g.snap()).includes('acts'));
+  g.input(1, { k: 'act', a: 2, x: 0, y: 0 }); assert.equal(ev.at(-1).k, 'fight');
+  for (let i = 0; i < 40 && !g.over; i++) { g.busy = 0; for (const p of [0, 1]) { const a = S.botAct(g.st, p); if (a) g.input(p, { k: 'act', ...a }); } }
+  assert.ok(g.over); g.finishNow(); await nap(20); assert.equal(res.length, 1); g.forfeit(0); assert.equal(res.length, 1);
+});
+test('Wendekorken: Zugregeln, Aussetzen, ganze Partien enden', async () => {
+  assert.deepEqual(V.moves(V.newField(), 0).sort((a, b) => a - b), [19, 26, 37, 44]); assert.deepEqual(V.flips(V.newField(), 0, 0), []); assert.deepEqual(V.flips(V.newField(), 0, 'x'), []);
+  for (let k = 0; k < 12; k++) {
+    const { res, g } = mk(Reversi, { mode: 'blitz' }); let n = 0;
+    while (!g.over) { const old = g.board.join(); g.input(1 - g.turn, { k: 'put', i: V.moves(g.board, 1 - g.turn)[0] }); assert.equal(g.board.join(), old); g.busy = 0; g.input(g.turn, { k: 'put', i: V.reversiBot(g.board, g.turn) }); assert.ok(++n <= 60); }
+    g.done(); await nap(5); const [a, b] = V.count(g.board); assert.equal(res.length, 1); assert.deepEqual(res[0].winners, a === b ? [0, 1] : [a > b ? 0 : 1]);
+  }
+});
+test('Becherwurf: Dreieck, alle Becher erreichbar, beide drin heißt noch mal, Partie endet', async () => {
+  for (const n of [6, 10]) { const c = C.rack(n); assert.equal(c.length, n); for (let i = 0; i < n; i++) { let ok = false; for (let a = -1000; a <= 1000 && !ok; a += 20) for (let p = 0; p <= 1000 && !ok; p += 10) ok = C.toss(c, { a, p }).hit === i; assert.ok(ok, `Becher ${i}`); } }
+  const aim = ([x, y]) => ({ k: 'toss', p: Math.round((y - 20) / 0.21), a: Math.round(x / (50 + y * 0.45) * 1000) });
+  const { ev, res, g } = mk(Becher, { mode: 'sechs' });
+  for (let i = 0; i < 2; i++) { g.busy = 0; g.input(0, aim(g.cups[1][0])); } assert.equal(g.turn, 0); assert.ok(g.again); assert.equal(g.cups[1].length, 4);
+  g.busy = 0; g.input(0, { k: 'toss', a: 5000, p: 0 }); assert.equal(g.balls, 2); g.input(0, aim(g.cups[1][0])); g.busy = 0; g.input(0, { k: 'toss', a: 0, p: 0 }); assert.equal(g.turn, 1); assert.deepEqual(g.cups[1], C.rack(3));
+  g.late(); assert.equal(g.turn, 0);
+  for (let i = 0; i < 9 && !g.over; i++) { g.busy = 0; g.input(0, aim(g.cups[1][0])); }
+  assert.ok(g.over); assert.equal(ev.at(-1).turn, -1); g.done(); await nap(5); assert.deepEqual(res.map((r) => r.winners), [[0]]);
+  let hit = 0; for (let i = 0; i < 2000; i++) { const d = C.tossBot(C.rack(6)); assert.ok(C.validToss(d)); if (C.toss(C.rack(6), d).hit >= 0) hit++; } console.log('  Bot trifft', (hit / 20).toFixed(0), '%');
 });
 
-import * as GG from '../shared/golf.js';
 globalThis.addEventListener ||= () => {}; const { swipe } = await import('../public/ui.js');
 test('Untergründe: Eis weit, Sand kurz, Kaugummi klebt und schwächt, Trampolin fliegt, Magnet lenkt', () => {
   const lv = (x) => ({ outline: [[0, 0], [360, 0], [360, 600], [0, 600]], hole: [20, 20], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]], ...x });

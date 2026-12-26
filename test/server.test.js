@@ -119,7 +119,7 @@ test('Aufgeben zahlt aus; Wiederkommen setzt fort; Wegbleiben verliert; alle weg
     let e = a.wait('end'); b.send({ t: 'leave' });
     assert.deepEqual((await e).winners, [a.id]);
     a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
-    await table(a, b, { game: 'kicker', mode: 'drei', stake: 100 });
+    await table(a, b, { game: 'kicker', mode: '3-1-1', stake: 100 });
     let aw = a.wait('away'); b.ws.terminate(); await aw;
     const t = b.token, id = b.id; b = client(port); await b.ready; b.id = id;
     const g = b.wait('game'); b.send({ t: 'auth', token: t });
@@ -135,25 +135,26 @@ test('Aufgeben zahlt aus; Wiederkommen setzt fort; Wegbleiben verliert; alle weg
     assert.equal(app.db.balance(a.id), 200); assert.equal(app.rooms.size, 0);
   } finally { app.close(); }
 });
-test('Minigolf zu dritt mit Aussteiger, Blechschaden liefert flüssige Bilder', async () => {
+test('Minigolf zu dritt mit Aussteiger, Blechschaden löst gemeinsam auf', async () => {
   const { app, port } = await boot();
   try {
     const [a, b, c] = [await join(port, 'Ada'), await join(port, 'Ben'), await join(port, 'Cem')];
-    const r = (await a.ask({ t: 'open', game: 'golf', mode: 'kurz', stake: 200 }, (m) => m.t === 'room' && m.room)).room;
+    const r = (await a.ask({ t: 'open', game: 'golf', mode: '3-leicht', stake: 200 }, (m) => m.t === 'room' && m.room)).room;
     for (const x of [b, c]) await x.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room);
     for (const x of [a, b, c]) await a.ask({ t: 'ping' }, 'pong'), x.send({ t: 'ready', on: true });
     while (!a.last('room').room.seats.every((s) => s.ready)) await a.ask({ t: 'ping' }, 'pong');
     await a.ask({ t: 'start' }, 'game');
-    const s = await b.ask({ t: 'ping' }, 'pong').then(() => { const p = b.wait((m) => m.t === 'g' && m.d.k === 'shot'); a.send({ t: 'in', d: { k: 'shot', vx: 0, vy: -300, tick: 5 } }); return p; });
-    assert.equal(s.d.p, 0); assert.ok(s.d.end.y < s.d.y || s.d.end.water); // zwei Bahnen haben dort Wasser
+    await new Promise((x) => setTimeout(x, 1350)); // Bahn einblenden
+    const s = await b.ask({ t: 'ping' }, 'pong').then(() => { const p = b.wait((m) => m.t === 'g' && m.d.k === 'shot'); [a, b, c][a.last('game').snap.turn].send({ t: 'in', d: { k: 'shot', vx: 0, vy: -300, tick: 5 } }); return p; });
+    assert.equal(s.d.balls[s.d.p].strokes, s.d.water.length ? 2 : 1); assert.notEqual(s.d.turn, s.d.p);
     a.send({ t: 'in', d: { k: 'shot', vx: 9999, vy: 0 } }); // ungültig, wird ignoriert
     const out = a.wait((m) => m.t === 'g' && m.d.k === 'out'); c.send({ t: 'leave' }); await out;
     const e = a.wait('end'); b.send({ t: 'leave' });
     assert.deepEqual((await e).deltas, { [a.id]: 400, [b.id]: -200, [c.id]: -200 });
     a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
     await table(a, b, { game: 'blech', mode: 'drei', stake: 0 });
-    const n = a.log.length; await new Promise((x) => setTimeout(x, 1000));
-    const fps = a.log.slice(n).filter((m) => m.d?.k === 'f').length;
-    console.log('  Blechschaden-Bilder pro Sekunde:', fps); assert.ok(fps >= 25);
+    const f = [a, b].map((x) => x.wait((m) => m.d?.k === 'fight'));
+    a.send({ t: 'in', d: { k: 'act', a: 0, x: 0, y: -100 } }); b.send({ t: 'in', d: { k: 'act', a: 2, x: 0, y: 0 } });
+    const [x, y] = await Promise.all(f); assert.deepEqual(x, y); assert.equal(x.d.acts[1].a, 2);
   } finally { app.close(); }
 });
