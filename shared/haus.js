@@ -1,11 +1,11 @@
 // Wiehberg: Straßen kaufen, Farben sammeln, bauen, tauschen. Regeln nach Platos "Bankroll".
-export const SALARY = 200, BAIL = 150, FLOOR = -500, BONUS = 100, PUBLIC_RENT = 50, JAIL_AT = 7, SWAP_AT = 14, CARD_AT = 21, N = 28, START_CASH = 1000;
+export const SALARY = 200, BAIL = 150, FLOOR = -500, BONUS = 100, PUBLIC_RENT = 50, CARD_AT = 7, JAIL_AT = 14, SWAP_AT = 21, N = 28, START_CASH = 1000;
 export const HOP = 170, DIE_MS = 900;
 export const HAUS_MODES = {};
 for (const g of [3000, 5000, 7000]) for (const r of [30, 50, 0]) HAUS_MODES[`${g}-${r || 'offen'}`] = { goal: g, rounds: r, label: `${g / 1000}.000 $, ${r ? r + ' Runden' : 'ohne Rundenlimit'}`, info: `Wer zuerst ${g / 1000}.000 $ Vermögen hat, gewinnt.${r ? ` Nach ${r} Runden zählt, wer am meisten hat.` : ''}` };
 export const HAUS_GROUPS = [['Ziel', { 3000: '3.000 $', 5000: '5.000 $', 7000: '7.000 $' }], ['Runden', { 30: '30', 50: '50', offen: 'ohne Limit' }]];
-// Aufbau wie bei Monopoly: Start unten rechts, im Uhrzeigersinn, je Seite zwei ganze Farben mit einem Stadtwerk dazwischen, nach und nach teurer.
-// Ecken nach Platos Bankroll: Start (die Loggia), Gefängnis, Tausch (der Flohmarkt), Ereignis.
+// Aufbau wie bei Monopoly: Los unten links, im Uhrzeigersinn, je Seite zwei ganze Farben mit einem Stadtwerk dazwischen, nach und nach teurer.
+// Ecken: Los unten links, Ereignis oben links, Knast oben rechts, Traden unten rechts.
 export const GROUP_COLORS = ['#8a5a36', '#86cdec', '#d9489a', '#f08a2c', '#d93a35', '#f2c832', '#2f9a4b', '#2f4fc4'];
 // Viertel und Orte in und um Hannover, von günstig nach teuer, ganz oben die Wiehbergstraße: [Name, Preis, Aufschrift auf dem Feld]
 const G = [
@@ -19,7 +19,7 @@ const G = [
   [['Zooviertel', 350, 'Zoo-|viertel'], ['Wiehbergstraße', 400, 'Wiehberg-|straße']],
 ];
 export const PUB = 8; // Gruppe der Stadtwerke
-const pub = [['Hauptbahnhof', 'zug', 'Haupt-|bahnhof'], ['Lindener Hafen', 'schiff', 'Lindener|Hafen'], ['Heizkraftwerk', 'strom', 'Heiz-|kraftwerk'], ['Flughafen', 'flug', 'Flug-|hafen']], corner = [{ t: 'start', name: 'Loggia' }, { t: 'knast', name: 'Gefängnis' }, { t: 'tausch', name: 'Flohmarkt' }, { t: 'karte', name: 'Ereignis' }];
+const pub = [['Hauptbahnhof', 'zug', 'Haupt-|bahnhof'], ['Lindener Hafen', 'schiff', 'Lindener|Hafen'], ['Heizkraftwerk', 'strom', 'Heiz-|kraftwerk'], ['Flughafen', 'flug', 'Flug-|hafen']], corner = [{ t: 'start', name: 'Los' }, { t: 'karte', name: 'Ereignis' }, { t: 'knast', name: 'Knast' }, { t: 'tausch', name: 'Traden' }];
 const street = (g, s) => G[g].map(([name, price, feld, kurz = name]) => ({ t: 'stadt', name, kurz, feld: feld.split('|'), price, g, house: 50 * (s + 1) }));
 export const BOARD = [0, 1, 2, 3].flatMap((s) => [corner[s], ...street(2 * s, s), { t: 'amt', name: pub[s][0], kurz: pub[s][0], feld: pub[s][2].split('|'), icon: pub[s][1], price: 200, g: PUB }, ...street(2 * s + 1, s)]);
 export const groupOf = (g) => BOARD.map((f, i) => (f.g === g ? i : -1)).filter((i) => i >= 0);
@@ -36,11 +36,15 @@ export const canBuild = (S, p, i) => BOARD[i]?.t === 'stadt' && S.own[i] === p &
 // Verkauft wird erst ein Haus, dann das Grundstück: immer 80 % vom Kaufpreis. Ein Grundstück geht nur weg, wenn in der Farbe nichts steht.
 export function sellPrice(S, p, i) { if (S.own[i] !== p) return 0; if (S.h[i]) return BOARD[i].house * 0.8; return BOARD[i].t === 'stadt' && GROUPS[BOARD[i].g].some((k) => S.h[k]) ? 0 : BOARD[i].price * 0.8; }
 export const canSwap = (S, i) => S.own[i] >= 0 && (BOARD[i].t === 'amt' || !GROUPS[BOARD[i].g].some((k) => S.h[k]));
-export const CARDS = [
-  ['Lottogewinn', 'Du bekommst 200 $', { cash: 200 }], ['96 gewinnt', 'Deine Wette bringt dir 100 $', { cash: 100 }], ['Schützenfest', 'Du verdienst am Bierstand 150 $', { cash: 150 }],
-  ['Geburtstag', 'Jeder schenkt dir 50 $', { each: 50 }], ['Lüttje Lage', 'Du gibst eine Runde aus: 50 $ für jeden', { each: -50 }], ['Falsch geparkt', 'Du zahlst 50 $', { cash: -50 }], ['Zahnarzt', 'Du zahlst 100 $', { cash: -100 }],
-  ['Steuerprüfung', 'Du zahlst 10 % von deinem Geld', { tax: 0.1 }], ['Dach undicht', 'Du zahlst 40 $ pro Haus', { repair: 40 }], ['Letzte Bahn', 'Fahr direkt nach Hause zur Loggia', { to: 0 }], ['Schwarzgefahren', 'Ab ins Gefängnis', { jail: true }],
-  ['Rückenwind', 'Am Maschsee läuft es: 3 Felder vor', { step: 3 }], ['Stau', 'Der Schnellweg ist dicht: 3 Felder zurück', { step: -3 }], ['Flohmarkt', 'Geh zum Tauschen auf den Flohmarkt', { to: SWAP_AT }], ['Roter Faden', 'Folge ihm zum nächsten freien Feld', { free: true }],
+const at = (name) => BOARD.findIndex((f) => f.name === name);
+export const CARDS = [ // Geld bekommen, Geld zahlen, irgendwo hinspringen
+  ['Lottogewinn', 'Du bekommst 200 $', { cash: 200 }], ['Erbschaft', 'Du erbst 100 $', { cash: 100 }], ['Steuer zurück', 'Das Finanzamt zahlt dir 150 $', { cash: 150 }],
+  ['Geburtstag', 'Jeder schenkt dir 50 $', { each: 50 }], ['Zinsen', 'Die Bank zahlt dir 50 $', { cash: 50 }],
+  ['Strafzettel', 'Du zahlst 50 $', { cash: -50 }], ['Arztrechnung', 'Du zahlst 100 $', { cash: -100 }], ['Runde ausgeben', 'Du zahlst jedem 50 $', { each: -50 }],
+  ['Steuerprüfung', 'Du zahlst 10 % von deinem Geld', { tax: 0.1 }], ['Reparaturen', 'Du zahlst 40 $ pro Haus', { repair: 40 }],
+  ['Vor auf Los', 'Kassiere dort 200 $', { to: 0 }], ['Ab in den Knast', 'Geh direkt dorthin, ohne Geld von Los', { jail: true }], ['Ab zum Bahnhof', 'Kommst du über Los, kassierst du 200 $', { to: at('Hauptbahnhof') }],
+  ['Wiehbergstraße', 'Rücke direkt dorthin vor', { to: at('Wiehbergstraße') }], ['3 Felder vor', 'Rücke 3 Felder vor', { step: 3 }], ['3 Felder zurück', 'Geh 3 Felder zurück', { step: -3 }],
+  ['Traden', 'Rücke vor zum Traden', { to: SWAP_AT }], ['Schnäppchen', 'Rücke vor zum nächsten freien Feld', { free: true }],
 ];
 // Wie viel ein Besitz für einen Spieler wert ist: fast volle Farben zählen mehr.
 export function score(S, p) {

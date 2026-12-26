@@ -232,7 +232,7 @@ import * as H from '../shared/haus.js';
 import { Haus } from '../server/games.js';
 test('Wiehberg: Brett, Miete, Bauen, Verkaufen, Tauschen', () => {
   assert.equal(H.BOARD.length, 28); assert.equal(H.BOARD.filter((f) => f.t === 'stadt').length, 20); assert.equal(H.BOARD.filter((f) => f.t === 'amt').length, 4);
-  assert.deepEqual([0, 7, 14, 21].map((i) => H.BOARD[i].t), ['start', 'knast', 'tausch', 'karte']); assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((g) => H.groupOf(g).length), [2, 3, 3, 2, 3, 2, 3, 2]);
+  assert.deepEqual([0, 7, 14, 21].map((i) => H.BOARD[i].t), ['start', 'karte', 'knast', 'tausch']); assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].map((g) => H.groupOf(g).length), [2, 3, 3, 2, 3, 2, 3, 2]);
   const pr = H.BOARD.filter((f) => f.t === 'stadt').map((f) => f.price); assert.deepEqual(pr, [...pr].sort((a, b) => a - b)); for (let g = 0; g < 8; g++) assert.equal(new Set(H.groupOf(g).map((i) => Math.floor(i / 7))).size, 1); // immer teurer, jede Farbe auf einer Seite
   const S = { cash: [1000, 1000], own: H.BOARD.map(() => -1), h: H.BOARD.map(() => 0) };
   S.own[4] = S.own[5] = 0; assert.equal(H.rent(S, 4), 20); assert.ok(!H.canBuild(S, 0, 4)); S.own[6] = 0; assert.equal(H.rent(S, 4), 40); assert.ok(H.canBuild(S, 0, 4)); assert.ok(!H.canBuild(S, 1, 4));
@@ -246,14 +246,16 @@ test('Wiehberg: Züge, Gehalt, Extrawurf, Gefängnis, Tauschfeld, Schulden, Plei
   go(0, { k: 'roll' }); assert.equal(g.S.ph, 'buy'); go(0, { k: 'buy', on: true }); assert.deepEqual([g.S.own[3], g.S.cash[0], g.S.turn], [0, 800, 1]);
   go(1, { k: 'roll' }); assert.deepEqual(g.S.cash, [850, 1050]); assert.equal(g.S.turn, 0); // 50 $ Miete für ein Stadtwerk
   g.dice = () => 6; g.S.at[0] = 24; go(0, { k: 'roll' }); assert.equal(g.S.at[0], 2); assert.equal(g.S.cash[0], 1050); go(0, { k: 'buy', on: false }); assert.equal(g.S.turn, 0); assert.equal(g.S.ph, 'roll'); // Gehalt und Extrawurf
-  g.S.at[0] = 1; go(0, { k: 'roll' }); assert.equal(g.S.ph, 'jail'); go(0, { k: 'bail', on: false }); assert.equal(g.S.turn, 1); assert.equal(g.S.jail[0], 3); // keine Extrarunde im Gefängnis
+  g.S.at[0] = 8; go(0, { k: 'roll' }); assert.equal(g.S.ph, 'jail'); go(0, { k: 'bail', on: false }); assert.equal(g.S.turn, 1); assert.equal(g.S.jail[0], 3); // keine Extrarunde im Gefängnis
   g.dice = () => 1; for (let k = 0; k < 3; k++) { g.S.at[1] = 1; g.S.own[2] = 1; go(1, { k: 'roll' }); if (g.S.ph === 'jail' && g.S.turn === 0) go(0, { k: 'bail', on: false }); } assert.equal(g.S.jail[0], 0); assert.equal(g.S.turn, 1); go(1, { k: 'roll' }); go(1, { k: 'buy', on: false }); assert.equal(g.S.turn, 0); g.stop();
-  ({ ev, g, go } = game({ mode: '7000-offen', n: 3 })); Object.assign(g.S, { at: [11, 0, 0] }); g.S.own[1] = 0; g.S.own[5] = 1; g.S.own[6] = 2; go(0, { k: 'roll' }); assert.equal(g.S.ph, 'offer');
+  ({ ev, g, go } = game({ mode: '7000-offen', n: 3 })); Object.assign(g.S, { at: [18, 0, 0] }); g.S.own[1] = 0; g.S.own[5] = 1; g.S.own[6] = 2; go(0, { k: 'roll' }); assert.equal(g.S.ph, 'offer');
   go(0, { k: 'offer', i: 5 }); assert.equal(g.S.ph, 'offer'); go(0, { k: 'offer', i: 1 }); go(1, { k: 'bid', i: 6 }); assert.equal(g.S.bids[1], -2); go(1, { k: 'bid', i: 5 }); go(2, { k: 'bid', i: -1 }); assert.equal(g.S.ph, 'pick'); go(0, { k: 'pick', i: 2 }); assert.equal(g.S.ph, 'pick');
   const c = [...g.S.cash]; go(0, { k: 'pick', i: 1 }); assert.deepEqual([g.S.own[1], g.S.own[5]], [1, 0]); assert.deepEqual(g.S.cash, [c[0] + 100, c[1] + 100, c[2]]); g.stop();
   ({ ev, g, go } = game({ mode: '7000-offen', n: 2 })); for (const i of [26, 27]) g.S.own[i] = 1; g.S.h[27] = 3; g.S.at[0] = 24; g.S.cash[0] = 300; g.S.own[22] = g.S.own[23] = g.S.own[24] = 0; go(0, { k: 'roll' }); assert.equal(g.S.ph, 'debt'); go(0, { k: 'roll' }); assert.equal(g.S.ph, 'debt');
   let sold = 0; while (g.S.ph === 'debt' && sold < 5) { go(0, { k: 'sell', i: [22, 23, 24][sold++] }); } assert.equal(sold, 1); assert.deepEqual([g.S.out[0], g.S.cash[0], g.S.turn], [false, -500, 1]); g.stop(); // genau −500 $ ist noch erlaubt
   const p = game({ mode: '7000-offen', n: 2 }); for (const i of [26, 27]) p.g.S.own[i] = 1; p.g.S.h[27] = 3; p.g.S.at[0] = 24; p.g.S.cash[0] = 0; p.go(0, { k: 'roll' }); p.g.done(); assert.deepEqual(p.res[0].winners, [1]); assert.match(p.res[0].reason, /pleite/);
+  const ends = H.CARDS.map((_, c) => { const q = game({ mode: '7000-offen', n: 2 }); q.g.S.at[0] = 4; q.g.S.again = false; q.g.deck = [c]; q.go(0, { k: 'roll' }); const S = q.g.S, r = [H.CARDS[c][0], S.at[0], S.cash[0]]; q.g.stop(); return r; });
+  assert.deepEqual(ends, [['Lottogewinn', 7, 1200], ['Erbschaft', 7, 1100], ['Steuer zurück', 7, 1150], ['Geburtstag', 7, 1050], ['Zinsen', 7, 1050], ['Strafzettel', 7, 950], ['Arztrechnung', 7, 900], ['Runde ausgeben', 7, 950], ['Steuerprüfung', 7, 900], ['Reparaturen', 7, 1000], ['Vor auf Los', 0, 1200], ['Ab in den Knast', 14, 1000], ['Ab zum Bahnhof', 3, 1200], ['Wiehbergstraße', 27, 1000], ['3 Felder vor', 10, 1000], ['3 Felder zurück', 4, 1000], ['Traden', 21, 1000], ['Schnäppchen', 8, 1000]]);
   for (let k = 0; k < 120; k++) {
     const n = 2 + (k % 3), mode = Object.keys(H.HAUS_MODES)[k % 9], m = mk(Haus, { mode, n, first: k, bots: k % 2 ? [...Array(n).keys()] : [0] }), G = m.g; let t = 0;
     while (!G.over) { clearTimeout(G.timer); clearTimeout(G.botT); if (k % 5 === 0 && t === 90 && n > 2) G.forfeit(1); else if (Math.random() < 0.3 && G.S.ph === 'bids') G.botBids(); else G.act(); if (!(k % 2) && ++t > 1500) { G.forfeit(0); if (n > 2) G.forfeit(1); if (n > 3) G.forfeit(2); break; } assert.ok(++t < 12000);

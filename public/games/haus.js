@@ -3,8 +3,8 @@ import { Stage, COLORS, INK, fx, rr, lin, tint, grain, Sparks, h } from '../ui.j
 import { drawFig } from '../figs.js';
 const W = 360, HH = 490, K = 54, TW = (W - 2 * K) / 6, SH = (HH - 2 * K) / 6, CX = W / 2, DY = 262, ease = (u) => 1 - (1 - u) ** 3, cl = (v) => Math.max(0, Math.min(1, v));
 const PIPS = [[], [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
-// Start ist unten rechts, es geht im Uhrzeigersinn: [x, y, Breite, Höhe]
-const cellAt = (i) => { const s = Math.floor(i / 7), o = i % 7; if (!o) return [[W - K, HH - K], [0, HH - K], [0, 0], [W - K, 0]][s].concat(K, K); return s === 0 ? [W - K - o * TW, HH - K, TW, K] : s === 1 ? [0, HH - K - o * SH, K, SH] : s === 2 ? [K + (o - 1) * TW, 0, TW, K] : [W - K, K + (o - 1) * SH, K, SH]; };
+// Los ist unten links, es geht im Uhrzeigersinn: [x, y, Breite, Höhe]
+const cellAt = (i) => { const s = (Math.floor(i / 7) + 1) % 4, o = i % 7; if (!o) return [[W - K, HH - K], [0, HH - K], [0, 0], [W - K, 0]][s].concat(K, K); return s === 0 ? [W - K - o * TW, HH - K, TW, K] : s === 1 ? [0, HH - K - o * SH, K, SH] : s === 2 ? [K + (o - 1) * TW, 0, TW, K] : [W - K, K + (o - 1) * SH, K, SH]; };
 const mid = (i) => { const [x, y, w, q] = cellAt(i); return [x + w / 2, y + q / 2]; };
 const dark = (i) => (BOARD[i].g === 1 || BOARD[i].g === 5 ? INK : '#fff');
 const fcol = (i) => (BOARD[i].t === 'amt' ? '#6b5f80' : GROUP_COLORS[BOARD[i].g]);
@@ -58,7 +58,7 @@ export default class {
     else if (d.k === 'sell') { fx('coin'); this.float('+' + usd(d.c), x, y - 14, '#8ff0b0'); }
     else if (d.k === 'cash') this.float(usd(d.c), x, y - 14, d.c < 0 ? '#ff9a86' : '#8ff0b0');
     else if (d.k === 'card') { fx('throw', 0.7); }
-    else if (d.k === 'jail') { this.big = { t: 0, s: 'Ab ins Gefängnis!' }; fx('oops', 0.7); this.shake = 0.25; }
+    else if (d.k === 'jail') { this.big = { t: 0, s: 'Ab in den Knast!' }; fx('oops', 0.7); this.shake = 0.25; }
     else if (d.k === 'sit') this.status(d.left ? `${nm} sitzt noch ${d.left} ${d.left === 1 ? 'Runde' : 'Runden'}` : `${nm} ${me ? 'bist' : 'ist'} nächste Runde frei`);
     else if (d.k === 'nodeal') this.status('Niemand wollte tauschen');
     else if (d.k === 'deal') { fx('goal'); this.big = { t: 0, s: 'Getauscht!' }; for (const q of [d.a, d.b]) { const [a, b] = mid(q); this.sp.add(a, b, 24, ['#ffd23f', '#fff'], 150); } this.status(`${BOARD[d.a].kurz} gegen ${BOARD[d.b].kurz}, je ${usd(BONUS)} dazu`); }
@@ -79,17 +79,17 @@ export default class {
       else { add('Würfeln', () => this.roll(), 'on'); const b = v.own.some((_, k) => canBuild(v, me, k)); this.status(b ? 'Du kannst bauen: Tipp auf ein leuchtendes Feld' : 'Du bist dran'); }
     } else if (this.can('buy')) { const k = v.at[me]; add(h('span', {}, 'Kaufen', h('small', {}, usd(BOARD[k].price))), S({ k: 'buy', on: true }), 'on'); add('Nicht kaufen', S({ k: 'buy', on: false })); this.status(`${BOARD[k].name} ist noch frei`); }
     else if (this.can('jail')) { add(h('span', {}, 'Freikaufen', h('small', {}, usd(BAIL))), S({ k: 'bail', on: true }), 'on'); add('Absitzen', S({ k: 'bail', on: false })); this.status(`Noch ${v.jail[me]} ${v.jail[me] === 1 ? 'Runde' : 'Runden'}. Freikaufen: nächste Runde wieder frei.`); }
-    else if (this.can('offer')) { const ok = own && canSwap(v, i); if (ok) add(`${f.kurz} anbieten`, S({ k: 'offer', i }), 'on'); add('Nichts tauschen', S({ k: 'offer', i: -1 })); this.status(ok ? `Klappt der Tausch, bekommt ihr beide ${usd(BONUS)}` : 'Flohmarkt: Tipp auf ein Feld, das du tauschen willst'); }
+    else if (this.can('offer')) { const ok = own && canSwap(v, i); if (ok) add(`${f.kurz} anbieten`, S({ k: 'offer', i }), 'on'); add('Nichts tauschen', S({ k: 'offer', i: -1 })); this.status(ok ? `Klappt der Tausch, bekommt ihr beide ${usd(BONUS)}` : 'Traden: Tipp auf ein Feld, das du tauschen willst'); }
     else if (this.can('bids')) { const ok = own && canSwap(v, i); if (ok) add(`${f.kurz} bieten`, S({ k: 'bid', i }), 'on'); add('Ablehnen', S({ k: 'bid', i: -1 })); this.status(`${this.names[v.turn]} bietet ${BOARD[v.item].kurz}. ${ok ? `Dafür gibst du ${f.kurz}.` : 'Tipp auf dein Gegenangebot.'}`); }
     else if (this.can('pick')) { v.bids.forEach((b, o) => { if (b >= 0) add(h('span', {}, BOARD[b].kurz, h('small', {}, 'von ' + this.names[o])), S({ k: 'pick', i: o }), 'on'); }); add('Keins', S({ k: 'pick', i: -1 })); this.status(`Was nimmst du für ${BOARD[v.item].name}?`); }
-    else if (!this.an && !this.tw && !this.queue.length) this.status(v.ph === 'ende' ? '' : v.out[me] ? 'Du bist pleite und schaust zu' : v.ph === 'bids' ? 'Warten auf Gegenangebote' : v.turn === me ? '' : `${this.names[v.turn]} ${{ buy: `überlegt bei ${BOARD[v.at[v.turn]].name}`, jail: 'sitzt im Gefängnis', offer: 'überlegt, was zu tauschen ist', pick: 'sieht sich die Angebote an', debt: 'muss verkaufen' }[v.ph] || 'ist dran'}`);
+    else if (!this.an && !this.tw && !this.queue.length) this.status(v.ph === 'ende' ? '' : v.out[me] ? 'Du bist pleite und schaust zu' : v.ph === 'bids' ? 'Warten auf Gegenangebote' : v.turn === me ? '' : `${this.names[v.turn]} ${{ buy: `überlegt bei ${BOARD[v.at[v.turn]].name}`, jail: 'sitzt im Knast', offer: 'überlegt, was zu tauschen ist', pick: 'sieht sich die Angebote an', debt: 'muss verkaufen' }[v.ph] || 'ist dran'}`);
     const key = B.map((b) => b.textContent + b.className + b.disabled).join('|'); if (key !== this.ck) { this.ck = key; this.controls(h('div', { class: 'hausctl' }, B)); }
   }
   tok(p) { // wo steht die Figur gerade?
     const v = this.v, a = this.an, d = a?.d; let i = v.at[p], u = 0, up = 0;
     if (d && d.p === p && (d.k === 'roll' || d.k === 'move')) {
       const q = Math.max(0, a.t - (d.k === 'roll' ? DIE_MS / 1000 : 0)) * 1000 / HOP, n = Math.min(Math.abs(d.steps), d.k === 'move' && Math.abs(d.steps) > 12 ? q * Math.abs(d.steps) / 12 : q), s = Math.floor(n), g = Math.sign(d.steps); u = n - s; up = Math.sin(u * Math.PI) * 13;
-      if (s > a.n) { a.n = s; fx(s === Math.abs(d.steps) ? 'drop' : 'tick', 0.4 + s * 0.08); if (d.pass && (i + s) % N === 0) { this.float('+' + usd(SALARY), W - 62, HH - 62, '#8ff0b0'); fx('coin'); } }
+      if (s > a.n) { a.n = s; fx(s === Math.abs(d.steps) ? 'drop' : 'tick', 0.4 + s * 0.08); if (d.pass && (i + s) % N === 0) { this.float('+' + usd(SALARY), 62, HH - 62, '#8ff0b0'); fx('coin'); } }
       const [x0, y0] = mid((i + g * s + N) % N), [x1, y1] = mid((i + g * Math.min(Math.abs(d.steps), s + 1) + N) % N); return [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, up, true];
     }
     if (d?.k === 'jail' && d.p === p) { const w = ease(cl(a.t / 0.7)), [x0, y0] = mid(i), [x1, y1] = mid(JAIL_AT); return [x0 + (x1 - x0) * w, y0 + (y1 - y0) * w, Math.sin(w * Math.PI) * 60, true]; }
@@ -198,10 +198,10 @@ export default class {
     c.restore(); c.strokeStyle = '#7a4a2b'; c.lineWidth = 3; rr(c, 1.5, 1.5, W - 3, HH - 3, 13); c.stroke();
   }
   cell(c, i, v) {
-    const [x, y, w, q] = cellAt(i), f = BOARD[i], s = (Math.floor(i / 7) + 2) % 4, o = v.own[i], mx = x + w / 2; c.strokeStyle = 'rgba(90,55,30,.45)'; c.lineWidth = 1.2; c.strokeRect(x + 0.6, y + 0.6, w - 1.2, q - 1.2);
+    const [x, y, w, q] = cellAt(i), f = BOARD[i], s = (Math.floor(i / 7) + 3) % 4, o = v.own[i], mx = x + w / 2; c.strokeStyle = 'rgba(90,55,30,.45)'; c.lineWidth = 1.2; c.strokeRect(x + 0.6, y + 0.6, w - 1.2, q - 1.2);
     if (!f.price) {
       c.fillStyle = { start: '#5cba6a', knast: '#8a93a8', tausch: '#f5b82e', karte: '#e0559a' }[f.t]; c.fillRect(x + 1, y + 1, w - 2, q - 2); c.strokeStyle = c.fillStyle = '#fff'; c.lineWidth = 4; c.lineCap = c.lineJoin = 'round';
-      if (f.t === 'start') { c.beginPath(); c.moveTo(x + 42, y + 22); c.lineTo(x + 14, y + 22); c.moveTo(x + 23, y + 13); c.lineTo(x + 13, y + 22); c.lineTo(x + 23, y + 31); c.stroke(); }
+      if (f.t === 'start') { c.beginPath(); c.moveTo(x + 27, y + 35); c.lineTo(x + 27, y + 10); c.moveTo(x + 18, y + 18); c.lineTo(x + 27, y + 9); c.lineTo(x + 36, y + 18); c.stroke(); }
       else if (f.t === 'knast') { c.fillStyle = '#3c4560'; rr(c, x + 11, y + 8, 32, 28, 4); c.fill(); c.lineWidth = 3; c.strokeStyle = '#dfe5f2'; c.beginPath(); for (const k of [17, 24, 31, 38]) { c.moveTo(x + k - 0.5, y + 10); c.lineTo(x + k - 0.5, y + 34); } c.stroke(); }
       else if (f.t === 'tausch') { c.beginPath(); c.moveTo(x + 12, y + 16); c.lineTo(x + 40, y + 16); c.lineTo(x + 34, y + 10); c.moveTo(x + 42, y + 29); c.lineTo(x + 14, y + 29); c.lineTo(x + 20, y + 35); c.stroke(); }
       else txt(c, '?', mx, y + 23, 34, '#fff', 800);
