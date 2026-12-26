@@ -1,0 +1,304 @@
+import { h, cap, capSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
+import { ARTIFACT, openSocket } from './net.js';
+import { META } from './meta.js';
+import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
+import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
+const VIEWS = { golf, kicker, vier, bowling, rampe, blech };
+const EMOTES = ['Stark!', 'Uff.', 'Glück!', 'Zitterst du?', 'Revanche!', 'Prost!'];
+const app = document.getElementById('app'), netEl = document.getElementById('net');
+const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
+const user = (id) => S.lobby?.users.find((u) => u.id === id) || { name: '?', color: 'braun', balance: 0 };
+const letter = (n) => [...n][0]?.toUpperCase() || '?';
+// Level: 10 Punkte je Spiel, 25 je Sieg; jedes Level braucht etwas mehr.
+const level = (u) => { const xp = (u.played || 0) * 10 + (u.won || 0) * 25; let l = 1, need = 40; let r = xp; while (r >= need) { r -= need; l++; need += 25; } return { l, r, need }; };
+const face = (u, size = 36) => cap(u.color, letter(u.name), size);
+
+// Einladungslink: #t=Tisch oder #c=Code
+const readHash = () => { const q = new URLSearchParams(location.hash.slice(1)); if (q.get('t')) S.wish = q.get('t'); if (q.get('c')) S.code = q.get('c'); if (location.hash) history.replaceState(null, '', location.pathname); };
+readHash();
+addEventListener('hashchange', () => { readHash(); joinWish(); });
+function joinWish() { if (S.wish && S.me && !S.room) { send({ t: 'join', id: S.wish }); S.wish = null; } }
+
+// ---------- Verbindung ----------
+let ws, tries = 0, offset = 0, bestRtt = 1e9, stop = false;
+const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const now = () => Date.now() + offset;
+function connect() {
+  ws = openSocket();
+  const mine = ws;
+  ws.onopen = () => { tries = 0; netEl.hidden = true; clock(); if (S.token) send({ t: 'auth', token: S.token }); else renderAll(); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); on[m.t]?.(m); };
+  ws.onclose = () => { if (stop || ws !== mine) return; netEl.hidden = false; setTimeout(connect, Math.min(5000, 300 * 1.7 ** tries++)); };
+}
+const clock = () => { bestRtt = 1e9; for (let i = 0; i < 4; i++) setTimeout(ping, i * 150); };
+const ping = () => send({ t: 'ping', c: performance.now() });
+setInterval(ping, 4000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tries = 0; });
+
+const on = {
+  clock,
+  pong(m) { const rtt = performance.now() - m.c; if (rtt < bestRtt + 8) { bestRtt = Math.min(bestRtt, rtt); offset = m.s + rtt / 2 - Date.now(); } else bestRtt += 1; },
+  noauth() { S.token = null; delete mem.token; S.me = null; renderAll(); },
+  authed(m) { S.me = m.me; S.code = m.code; S.limits = m.limits; S.online = m.online !== false; if (m.token) { S.token = m.token; mem.token = m.token; } },
+  lobby(m) { const first = !S.lobby; S.lobby = m; if (first) { renderAll(); joinWish(); } else refresh(); },
+  chatlog(m) { S.chat = m.list; },
+  chat({ c }) { S.chat = [...S.chat, c].slice(-150); if (S.tab === 'chat' && !S.game && !S.room) appendChat(c); else if (c.uid !== S.me) { S.unread++; badge(); } },
+  room(m) {
+    const was = S.room?.id; S.room = m.room;
+    if (!m.room && S.game && !S.result && !S.ending) closeGame();
+    if (!S.game && !S.ending) if (m.room || was) renderAll();
+    if (S.me && S.lobby) joinWish();
+  },
+  game(m) { S.room = m.room; S.lastMode = m.room.mode; startGame(m); },
+  g(m) { S.game?.v.on(m.d); },
+  end(m) {
+    S.ending = true;
+    const g = S.game; g?.timer(0);
+    setTimeout(() => { S.ending = false; if (S.game === g && g) showResult(m); }, m.game === 'vier' ? 1700 : 900);
+  },
+  away(m) { if (S.game) { S.game.away = { uid: m.uid, until: m.until }; } },
+  back() { if (S.game) S.game.away = null; },
+  emote(m) { if (S.game) S.game.say(m.uid, EMOTES[m.e]); },
+  err(m) { toast(m.msg, true); const b = document.querySelector('form button[disabled]'); if (b) b.disabled = false; },
+  ok(m) { toast(m.msg); },
+  replaced() { stop = true; closeGame(); app.replaceChildren(h('main', { class: 'gate' }, h('h1', {}, 'Woanders geöffnet'), h('p', {}, 'Du spielst gerade auf einem anderen Gerät oder in einem anderen Tab.'), h('button', { class: 'pri', onclick: () => location.reload() }, 'Hier weiterspielen'))); },
+};
+
+// ---------- Anmeldung ----------
+let mode = null;
+function gate() {
+  if (ARTIFACT) mode = 'register';
+  mode ??= S.code || !mem.name ? 'register' : 'login';
+  const reg = mode === 'register', colors = Object.keys(COLORS); let color = colors[Math.floor(Math.random() * colors.length)];
+  const f = h('form', { onsubmit: (e) => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(f)); mem.name = d.name; e.submitter && (e.submitter.disabled = true);
+    send(reg ? { t: 'register', ...d, color, adult: d.adult === 'on' } : { t: 'login', ...d });
+  } },
+  field('Name', { name: 'name', required: true, minlength: 2, maxlength: 16, autocomplete: 'username', value: reg ? '' : mem.name || '' }),
+  !ARTIFACT && field('PIN', { name: 'pin', type: 'password', required: true, minlength: 4, maxlength: 64, autocomplete: reg ? 'new-password' : 'current-password' }, reg ? 'Mindestens 4 Zeichen. Damit meldest du dich auf anderen Geräten an.' : null),
+  reg && !ARTIFACT && field('Einladungscode', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'none', value: S.code || '' }, 'Steht im Einladungslink deiner Freunde.'),
+  reg && field('PayPal.Me-Name (freiwillig)', { name: 'paypal', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' }, 'Damit Freunde dir Gewinne direkt schicken können.'),
+  reg && colorPick(color, (c) => { color = c; }),
+  reg && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'adult', required: true }), h('span', {}, 'Ich bin mindestens 18')),
+  h('button', { class: 'pri' }, reg ? 'Mitspielen' : 'Anmelden'));
+  return h('main', { class: 'gate' }, h('div', { class: 'logo', svg: capSVG('gelb', 'L', 92) }), h('h1', {}, 'Loggia'), h('p', {}, 'Minispiele unter Freunden, jeder am eigenen Handy.'), f,
+    !ARTIFACT && h('button', { class: 'link', onclick: () => { mode = reg ? 'login' : 'register'; renderAll(); } }, reg ? 'Ich habe schon ein Konto' : 'Neu hier? Konto anlegen'));
+}
+const field = (label, attrs, hint) => h('label', { class: 'field' }, h('span', {}, label), h('input', attrs), hint && h('small', {}, hint));
+function colorPick(cur, set) {
+  const box = h('div', { class: 'colors', role: 'radiogroup', 'aria-label': 'Farbe deines Korkens' }, Object.keys(COLORS).map((c) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(c === cur), 'aria-label': c, svg: capSVG(c, '', 38), onclick: (e) => { set(c); for (const b of box.children) b.setAttribute('aria-checked', String(b === e.currentTarget)); fx('tap'); } })));
+  return h('div', { class: 'field' }, h('span', {}, 'Dein Kronkorken'), box);
+}
+
+// ---------- Rahmen ----------
+function renderAll() {
+  if (stop || S.game) return;
+  document.querySelector('dialog')?.close();
+  if (!S.me || !S.lobby) { app.replaceChildren(S.token ? h('main', { class: 'gate' }, h('div', { class: 'logo spin', svg: capSVG('gelb', 'L', 92) })) : gate()); return; }
+  if (S.room) { app.replaceChildren(roomView()); return; }
+  const me = user(S.me);
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('div', { class: 'brand' }, cap('gelb', 'L', 34), h('b', {}, 'Loggia')),
+      h('button', { class: 'bal', id: 'bal', 'aria-label': 'Zur Kasse', onclick: () => go('kasse') }, balText(me.balance))),
+    h('main', { id: 'main', class: 'tab-' + S.tab }, tabs[S.tab]()),
+    h('nav', {}, Object.entries({ hof: 'Loggia', chat: 'Chat', kasse: 'Kasse', profil: 'Profil' }).map(([k, l]) => h('button', { 'aria-current': S.tab === k ? 'page' : null, 'data-tab': k, onclick: () => go(k) }, l))));
+  badge(); if (S.tab === 'chat') scrollChat();
+}
+const balText = (b) => (b === 0 ? 'Quitt' : euro(b, true));
+const go = (t) => { S.tab = t; if (t === 'chat') S.unread = 0; fx('tap'); renderAll(); };
+function badge() {
+  const c = app.querySelector('[data-tab=chat]'), k = app.querySelector('[data-tab=kasse]');
+  if (c) c.toggleAttribute('data-dot', S.unread > 0);
+  if (k) k.toggleAttribute('data-dot', S.lobby.pending.some((p) => p.to === S.me) || S.lobby.plan.some((p) => p.from === S.me && S.lobby.asks.includes(p.to)));
+}
+function refresh() {
+  if (S.game || S.room) { if (S.result) S.result.update?.(); return; }
+  const b = document.getElementById('bal'); if (b) b.textContent = balText(user(S.me).balance);
+  if (S.tab === 'hof' || S.tab === 'kasse') { const m = document.getElementById('main'); if (m) { const y = m.scrollTop, cx = m.querySelector('.chipsel')?.scrollLeft || 0; m.replaceChildren(...[tabs[S.tab]()].flat()); m.scrollTop = y; const q = m.querySelector('.chipsel'); if (q) q.scrollLeft = cx; } }
+  badge();
+}
+const tabs = { hof, chat: chatTab, kasse, profil };
+
+// ---------- Startseite ----------
+const HERO = `<svg viewBox="0 0 400 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2a6b"/><stop offset=".5" stop-color="#c2527a"/><stop offset=".8" stop-color="#ff9d5c"/><stop offset="1" stop-color="#ffd27a"/></linearGradient><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3160"/><stop offset="1" stop-color="#2a1f3d"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="210" fill="url(#sky)"/><circle cx="205" cy="128" r="30" fill="#ffe3a0"/><circle cx="205" cy="128" r="70" fill="url(#glow)" opacity=".7"/>
+<path d="M0 160h18v-22h20v14h16v-34l12-12 12 12v30h26v-18h24v24h30v-12h12v-26h18v40h30v-20h22v-16h14v30h24v-24h26v12h20v-22h14v-10l10-12 10 12v40h28v60H0z" fill="#5b2f5e"/><g fill="#ffd27a">${[[24, 146], [60, 126], [70, 140], [112, 148], [170, 140], [180, 150], [214, 152], [246, 142], [300, 144], [330, 150], [356, 130], [364, 146]].map(([x, y]) => `<rect x="${x}" y="${y}" width="4" height="6"/>`).join('')}</g>
+<path fill-rule="evenodd" fill="url(#wall)" d="M0 0h400v210H0zM16 190V88a54 54 0 0 1 108 0v102zM146 190V88a54 54 0 0 1 108 0v102zM276 190V88a54 54 0 0 1 108 0v102z"/>
+<g fill="none" stroke="#8a5c86" stroke-width="5">${[16, 146, 276].map((x) => `<path d="M${x} 190V88a54 54 0 0 1 108 0v102"/>`).join('')}</g><g stroke="#2a1f3d" stroke-width="3"><path d="M0 160h400" stroke-width="5"/>${Array.from({ length: 34 }, (_, i) => `<path d="M${i * 12 + 4} 160v34"/>`).join('')}</g><path d="M0 189h400v21H0z" fill="#1f1630"/>
+<path d="M0 16q66 40 133 14t134 2 133-12" fill="none" stroke="#1f1630" stroke-width="2"/>${[[22, 27], [58, 37], [96, 37], [133, 30], [172, 23], [212, 25], [250, 31], [290, 33], [330, 27], [372, 22]].map(([x, y], i) => `<circle cx="${x}" cy="${y + 5}" r="15" fill="url(#glow)" opacity=".8"/><circle class="bulb" style="animation-delay:${i * 0.3}s" cx="${x}" cy="${y + 5}" r="4.5" fill="#ffdf8a"/>`).join('')}
+<g fill="#46a868"><path d="M28 190q-18-30-8-44 8 14 10 28 2-24 14-34 4 18-6 36 12-10 18-8-4 14-18 22z"/><path d="M352 190q-14-22-6-36 8 12 9 22 4-20 14-26 2 16-6 28 10-6 14-4-4 12-14 16z"/></g><path d="M20 186h32l-4 22H24zM344 186h32l-4 22h-24z" fill="#c25c40"/></svg>`;
+function rank() {
+  const key = S.rank || 'alle', val = (u) => (key === 'alle' ? u.won : u.g?.[key] || 0), l = [...S.lobby.users].sort((a, b) => val(b) - val(a) || b.played - a.played).slice(0, 8);
+  return h('section', {}, h('h2', {}, 'Rangliste'), h('div', { class: 'chipsel' }, [['alle', 'Alle'], ...Object.entries(META).map(([k, m]) => [k, m.name])].map(([k, n]) => h('button', { 'aria-pressed': String(k === key), onclick: () => { S.rank = k; fx('tap'); refresh(); } }, n))),
+    h('ol', { class: 'list ranks' }, l.map((u, i) => h('li', {}, h('span', { class: 'pl p' + (i + 1) }, i + 1), face(u, 38), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `Level ${level(u).l}`)), h('b', {}, `${val(u)} ${val(u) === 1 ? 'Sieg' : 'Siege'}`)))));
+}
+function hof() {
+  const rooms = S.lobby.rooms, on = S.lobby.users.filter((u) => u.online && u.id !== S.me);
+  const me = user(S.me), lv = level(me);
+  return h('div', {},
+    h('div', { class: 'hero' }, h('div', { class: 'scene', svg: HERO }), h('div', { class: 'me' }, h('div', { class: 'ring', style: `--v:${lv.r / lv.need}` }, face(me, 56)), h('div', { class: 'grow' }, h('b', {}, me.name), h('span', {}, `Level ${lv.l}`), h('div', { class: 'bar' }, h('i', { style: `width:${(lv.r / lv.need) * 100}%` })), h('span', {}, `Noch ${lv.need - lv.r} Punkte bis Level ${lv.l + 1}`)))),
+    rooms.length > 0 && h('section', {}, h('h2', {}, 'Offene Tische'), h('ul', { class: 'list' }, rooms.map((r) => {
+      const m = META[r.game], full = r.seats.length >= r.max, can = r.state === 'wait' && !full;
+      return h('li', { class: 'table', style: `--c:${m.bg}` }, h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34))),
+        h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`)),
+        can ? h('button', { class: 'pri sm', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen') : h('span', { class: 'mut' }, r.state === 'play' ? 'läuft' : 'voll'));
+    }))),
+    h('section', {}, h('h2', {}, 'Was spielen wir?'), h('div', { class: 'grid' }, Object.entries(META).map(([k, m]) =>
+      h('button', { class: 'tile', style: `background:${m.bg};color:${m.fg}`, onclick: () => sheet(k) }, h('span', { class: 'art', svg: m.art }), h('span', { class: 'lab' }, h('b', {}, m.name), h('small', {}, `${m.players} Spieler`)))))),
+    rank(),
+    h('section', {}, h('h2', {}, 'Gerade da'), on.length ? h('div', { class: 'who' }, on.map((u) => h('div', {}, face(u, 46), h('small', {}, u.name)))) : h('p', { class: 'mut' }, 'Noch keiner da.'),
+      ARTIFACT ? invite() : h('button', { class: 'sec', onclick: () => share(`${location.origin}/#c=${encodeURIComponent(S.code)}`, 'Komm auf die Loggia, wir spielen!') }, 'Freunde einladen')));
+}
+const invite = () => (S.online ? h('div', {}, h('p', { class: 'mut' }, 'Lade Freunde per E-Mail als Bearbeiter ein. Nur dann können sie mitspielen.'), h('claude-share', {}, h('button', { class: 'sec' }, 'Freunde einladen')))
+  : h('p', { class: 'warn' }, 'Du bist nicht online verbunden. Allein üben geht trotzdem.'));
+async function share(url, text) {
+  try { if (navigator.share) { await navigator.share({ title: 'Loggia', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { prompt('Link zum Kopieren:', url); }
+}
+function sheet(game) {
+  fx('tap');
+  const m = META[game], last = JSON.parse(mem['last_' + game] || '{}'); let mo = m.modes[last.mode] ? last.mode : m.def, stake = last.stake ?? 0;
+  const presets = [0, 50, 100, 200, 500].filter((c) => c <= S.limits.maxStake), info = h('p', { class: 'mut' });
+  const modes = h('div', { class: 'seg' }, Object.entries(m.modes).map(([k, v]) => h('button', { 'data-k': k, onclick: () => { mo = k; fx('tap'); upd(); } }, v.label)));
+  const caps = h('div', { class: 'stakes' }, presets.map((c) => h('button', { 'data-c': c, 'aria-label': c ? euroShort(c) : 'ohne Einsatz', onclick: () => { stake = c; own.value = ''; fx('tap'); upd(); }, svg: capSVG(c ? 'gelb' : 'tuerkis', c ? (c < 100 ? c + 'ct' : c / 100 + '€') : '0', 58) })));
+  const own = h('input', { inputmode: 'decimal', placeholder: 'eigener Betrag', 'aria-label': 'Eigener Betrag in Euro', value: stake && !presets.includes(stake) ? (stake / 100).toFixed(2).replace('.', ',') : '', oninput: () => { const t = own.value.trim().replace(',', '.'); stake = t === '' ? 0 : /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(+t * 100) : NaN; upd(); } });
+  const openB = h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake }); send({ t: 'open', game, mode: mo, stake }); d.close(); } });
+  const err = h('p', { class: 'warn', hidden: true });
+  const d = h('dialog', { class: 'sheet', style: `--c:${m.bg}`, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
+    h('div', { class: 'in' }, h('div', { class: 'head', style: `color:${m.fg}` }, h('span', { class: 'art', svg: m.art }), h('h2', {}, m.name)),
+      h('p', {}, m.how), h('h3', {}, 'Modus'), modes, info, h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
+      h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
+  function upd() {
+    for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.k === mo));
+    for (const b of caps.children) b.setAttribute('aria-pressed', String(+b.dataset.c === stake && !own.value));
+    info.textContent = m.modes[mo].info; const bad = !(stake >= 0 && stake <= S.limits.maxStake);
+    err.hidden = !bad; err.textContent = Number.isNaN(stake) ? 'Bitte einen Betrag wie 2,50 eingeben' : `Höchstens ${euroShort(S.limits.maxStake)}`;
+    openB.disabled = bad; openB.textContent = stake && !bad ? `Tisch um ${euroShort(stake)} aufmachen` : 'Tisch aufmachen';
+  }
+  upd(); document.body.append(d); d.showModal();
+}
+
+// ---------- Tisch ----------
+function roomView() {
+  const r = S.room, m = META[r.game], me = r.seats.find((s) => s.uid === S.me), all = r.seats.length > 1 && r.seats.every((s) => s.ready), host = r.host === S.me;
+  const empty = Math.max(0, r.max - r.seats.length);
+  return h('main', { class: 'room', style: `--c:${m.bg};--f:${m.fg}` },
+    h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, m.modes[r.mode].info)),
+    h('div', { class: 'rbody' },
+      r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. Wer gewinnt, bekommt alles.`))),
+      h('ul', { class: 'list seats' }, r.seats.map((s) => h('li', {}, face(s, 44), h('b', { class: 'grow' }, s.name + (s.uid === S.me ? ' (du)' : '')), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
+        Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
+      empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
+      empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
+      h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { fx('tap'); send({ t: 'ready', on: !me?.ready }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
+      r.max > 2 && host && h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, 'Losspielen'),
+      r.max > 2 && !host && all && h('p', { class: 'mut mid' }, `${r.seats[0].name} startet die Runde.`)));
+}
+
+// ---------- Spiel ----------
+function closeGame() { if (!S.game) return; S.game.stop(); S.game = null; S.result = null; S.ending = false; }
+function startGame(m) {
+  closeGame();
+  document.querySelector('dialog')?.close();
+  const r = m.room, pal = Object.keys(COLORS), colors = [];
+  for (const s of r.seats) colors.push(colors.includes(s.color) ? pal.find((c) => !colors.includes(c) && !r.seats.some((x) => x.color === c)) : s.color);
+  const names = r.seats.map((s) => s.name), box = h('div', { class: 'field-box' }), ctl = h('div', { class: 'ctl' }), st = h('p', { class: 'status' }), clock = h('span', { class: 'clock' }), aw = h('div', { class: 'away', hidden: true });
+  const chips = r.seats.map((s, i) => h('div', { class: 'chip' }, cap(colors[i], letter(s.name), 34), h('span', { class: 'nm' }, s.uid === S.me ? 'Du' : s.name), h('b', {}, '')));
+  const emo = h('div', { class: 'emos', hidden: true }, EMOTES.map((e, i) => h('button', { onclick: () => { send({ t: 'emote', e: i }); emo.hidden = true; } }, e)));
+  const root = h('div', { class: 'game' },
+    h('div', { class: 'gtop' }, h('button', { class: 'ghost', 'aria-label': 'Spiel verlassen', onclick: quit }, '✕'), h('div', { class: 'chips n' + chips.length }, chips), h('div', { class: 'gpot' }, r.stake ? cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 42) : null, clock)),
+    st, box, ctl, h('div', { class: 'gbot' }, !r.solo && h('button', { class: 'ghost', onclick: () => { emo.hidden = !emo.hidden; } }, 'Zuruf'), emo), aw);
+  app.replaceChildren(root);
+  let deadline = 0, raf, last = performance.now(), noteT;
+  const status = (t) => { st.textContent = t; };
+  const g = S.game = {
+    away: null, timer(d) { deadline = d; if (!d) clock.textContent = ''; },
+    say(uid, t) { const i = r.seats.findIndex((s) => s.uid === uid); if (i < 0) return; chips[i].querySelector('.bub')?.remove(); const b = h('span', { class: 'bub' }, t); chips[i].append(b); setTimeout(() => b.remove(), 2400); fx('tap'); },
+    stop() { cancelAnimationFrame(raf); clearTimeout(noteT); g.v.destroy(); },
+  };
+  g.v = new VIEWS[r.game]({ box, mode: r.mode, seat: m.seat, names, colors, letters: names.map(letter), now, send: (d) => send({ t: 'in', d }), status,
+    note(t) { status(t); }, controls: (...e) => ctl.replaceChildren(...e),
+    setScores(s) { s.forEach((v, i) => { const b = chips[i].querySelector('b'); if (b.textContent !== String(v)) b.textContent = v; }); },
+    setTurn(i) { chips.forEach((c, k) => c.classList.toggle('turn', k === i)); }, setTimer: (d) => g.timer(d),
+    setClock(s) { clock.textContent = s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; } }, m.snap);
+  const loop = (t) => {
+    raf = requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    if (deadline) { const s = Math.max(0, Math.ceil((deadline - now()) / 1000)), txt = s > 59 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s); if (clock.textContent !== txt) { clock.textContent = txt; clock.classList.toggle('hot', s <= 5); } }
+    aw.hidden = !g.away;
+    if (g.away) aw.textContent = `${user(g.away.uid).name} ist kurz weg. Noch ${Math.max(0, Math.ceil((g.away.until - now()) / 1000))} s, dann zählt es als aufgegeben.`;
+    if (dt > 0) g.v.frame(dt);
+  };
+  raf = requestAnimationFrame(loop);
+  function quit() {
+    if (r.solo) { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); return; }
+    const d = h('dialog', { class: 'ask', onclose: () => d.remove() }, h('h2', {}, 'Aufgeben?'), h('p', {}, r.stake ? `Dein Einsatz von ${euroShort(r.stake)} bleibt im Pott.` : 'Das Spiel zählt dann als verloren.'),
+      h('button', { class: 'pri', onclick: () => d.close() }, 'Weiterspielen'), h('button', { class: 'sec', onclick: () => { d.close(); closeGame(); S.room = null; send({ t: 'leave' }); renderAll(); } }, 'Aufgeben'));
+    document.body.append(d); d.showModal();
+  }
+}
+function showResult(m) {
+  document.querySelector('dialog')?.close();
+  const solo = m.solo, won = m.winners.includes(S.me), draw = m.winners.length === m.uids.length && m.uids.length > 1, bot = solo && m.uids.length > 1;
+  const cents = m.deltas[S.me] || 0, i = m.uids.indexOf(S.me);
+  const title = m.cancelled ? 'Abgebrochen' : solo && !bot ? 'Fertig!' : draw ? 'Unentschieden' : won ? 'Gewonnen!' : 'Verloren';
+  fx(m.cancelled || draw ? 'tap' : won ? 'win' : 'lose');
+  const pay = h('div', { class: 'payslot' }), names = m.winners.map((u) => user(u).name).join(' und ');
+  const el = h('div', { class: 'result ' + (won && !draw ? 'won' : '') }, won && !draw && !m.cancelled ? h('div', { class: 'rain', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, k) => h('i', { style: `left:${(k * 61) % 100}%;animation-delay:${(k % 8) * 0.13}s`, svg: capSVG(Object.keys(COLORS)[k % 8], '', 22 + (k % 3) * 9) }))) : null,
+    h('div', { class: 'rbox' }, m.stake && !m.cancelled && cents ? h('div', { class: 'bigcap', svg: capSVG(cents > 0 ? 'gelb' : '#6b5f80', euro(cents, true).replace(' ', '').replace(',00', ''), 150) }) : null,
+      h('h1', {}, title), h('p', {}, m.cancelled ? 'Niemand zahlt etwas.' : solo && !bot ? `${m.scores[i]} ${m.game === 'golf' ? 'Schläge' : 'Punkte'}` : draw ? 'Jeder behält seinen Einsatz.' : m.reason === 'aufgegeben' && won ? 'Die Gegenseite hat aufgegeben.' : `${bot ? (won ? 'Du' : 'Der Übungsgegner') : won && m.winners.length === 1 ? 'Du' : names}: ${m.reason}.`),
+      m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', {}, h('span', {}, u === 'bot' ? 'Übungsgegner' : user(u).name), h('b', {}, m.scores[k])))),
+      pay,
+      h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
+      h('button', { class: 'sec', onclick: () => { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); } }, 'Zurück zur Loggia')));
+  S.result = { update() { if (m.stake && cents > 0 && S.lobby.plan.some((x) => x.to === S.me)) pay.replaceChildren(payoutBtn()); else if (m.stake && cents < 0) { const p = S.lobby.plan.filter((x) => x.from === S.me); pay.replaceChildren(...p.map(payRow)); } } };
+  S.result.update(); app.querySelector('.game')?.append(el);
+}
+
+// ---------- Kasse ----------
+const payoutBtn = () => { const asked = S.lobby.asks.includes(S.me), sum = S.lobby.plan.filter((p) => p.to === S.me).reduce((a, p) => a + p.cents, 0);
+  return h('button', { class: 'pri', disabled: asked, onclick: () => send({ t: 'payout' }) }, asked ? 'Auszahlung angefordert' : `${euro(sum)} auszahlen lassen`); };
+function payRow(p) {
+  const to = user(p.to), amt = (p.cents / 100).toFixed(2);
+  return h('div', { class: 'pay' }, face(to, 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} an ${to.name}`), S.lobby.asks.includes(p.to) && h('small', { class: 'no' }, 'Möchte ausgezahlt werden'), !to.paypal && h('small', {}, 'Hat keinen PayPal.Me-Namen hinterlegt')),
+    to.paypal && h('a', { class: 'pri sm', href: `https://www.paypal.com/paypalme/${to.paypal}/${amt}EUR`, target: '_blank', rel: 'noopener noreferrer' }, 'PayPal öffnen'),
+    h('button', { class: 'sec sm', onclick: () => send({ t: 'paid', to: p.to, cents: p.cents }) }, 'Bezahlt'));
+}
+function kasse() {
+  const me = user(S.me), L = S.lobby, mine = L.plan.filter((p) => p.from === S.me), get = L.plan.filter((p) => p.to === S.me), inn = L.pending.filter((p) => p.to === S.me), out = L.pending.filter((p) => p.from === S.me);
+  return h('div', {},
+    h('div', { class: 'stand ' + (me.balance < 0 ? 'neg' : '') }, h('small', {}, 'Dein Stand'), h('strong', {}, balText(me.balance)), h('p', {}, me.balance > 0 ? 'So viel bekommst du noch.' : me.balance < 0 ? 'So viel schuldest du noch.' : 'Keine offenen Beträge.')),
+    inn.length > 0 && h('section', {}, h('h2', {}, 'Angekommen?'), inn.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('div', { class: 'grow' }, h('b', {}, `${euro(p.cents)} von ${user(p.from).name}`)), h('button', { class: 'pri sm', onclick: () => send({ t: 'confirm', id: p.id, ok: true }) }, 'Ja, ist da'), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Nein')))),
+    mine.length > 0 && h('section', {}, h('h2', {}, 'Du zahlst'), mine.map(payRow)),
+    get.length > 0 && h('section', {}, h('h2', {}, 'Du bekommst'), get.map((p) => h('div', { class: 'pay' }, face(user(p.from), 40), h('b', { class: 'grow' }, `${euro(p.cents)} von ${user(p.from).name}`))), payoutBtn(), !me.paypal && h('p', { class: 'warn' }, 'Trag im Profil deinen PayPal.Me-Namen ein, dann geht es mit einem Tipp.')),
+    out.length > 0 && h('section', {}, h('h2', {}, 'Wartet auf Bestätigung'), out.map((p) => h('div', { class: 'pay' }, face(user(p.to), 40), h('b', { class: 'grow' }, `${euro(p.cents)} an ${user(p.to).name}`), h('button', { class: 'sec sm', onclick: () => send({ t: 'confirm', id: p.id, ok: false }) }, 'Zurückziehen')))),
+    h('section', {}, h('h2', {}, 'Alle Stände'), h('ul', { class: 'list' }, [...L.users].sort((a, b) => b.balance - a.balance).map((u) => h('li', {}, face(u, 34), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `${u.won} von ${u.played} gewonnen`)), h('b', { class: u.balance > 0 ? 'yes' : u.balance < 0 ? 'no' : 'mut' }, balText(u.balance)))))),
+    L.ledger.length > 0 && h('section', {}, h('h2', {}, 'Letzte Buchungen'), h('ul', { class: 'list slim' }, L.ledger.map((e) => {
+      const d = new Date(e.ts).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+      if (e.type === 'payment') { const f = Object.keys(e.deltas).find((u) => e.deltas[u] > 0), t = Object.keys(e.deltas).find((u) => e.deltas[u] < 0); return h('li', {}, h('span', { class: 'grow' }, `${user(f).name} hat ${user(t).name} bezahlt`), h('span', {}, euro(Math.abs(e.deltas[f]))), h('small', {}, d)); }
+      const n = Object.keys(e.deltas).length;
+      return h('li', {}, h('span', { class: 'grow' }, `${META[e.game]?.name}: ${e.winners.length === n ? 'unentschieden' : e.winners.map((u) => user(u).name).join(', ')}`), h('span', {}, `Pott ${euro(e.stake * n)}`), h('small', {}, d));
+    }))));
+}
+
+// ---------- Chat und Profil ----------
+const line = (c) => { const u = user(c.uid), mine = c.uid === S.me; return h('li', { class: mine ? 'mine' : '' }, !mine && face(u, 32), h('div', {}, !mine && h('small', {}, u.name), h('p', {}, c.text))); };
+function chatTab() {
+  const inp = h('input', { placeholder: 'Nachricht', 'aria-label': 'Nachricht', maxlength: 400, autocomplete: 'off' });
+  return h('div', { class: 'chat' }, h('ul', { id: 'log' }, S.chat.length ? S.chat.map(line) : h('li', { class: 'mut none' }, 'Noch nichts los. Schreib was!')),
+    h('form', { onsubmit: (e) => { e.preventDefault(); if (inp.value.trim()) send({ t: 'chat', text: inp.value }); inp.value = ''; } }, inp, h('button', { class: 'pri sm' }, 'Senden')));
+}
+function appendChat(c) { const l = document.getElementById('log'); if (!l) return; l.querySelector('.none')?.remove(); l.append(line(c)); scrollChat(); }
+const scrollChat = () => { const l = document.getElementById('log'); if (l) l.scrollTop = l.scrollHeight; };
+function profil() {
+  const me = user(S.me); let color = me.color;
+  const pp = h('input', { value: me.paypal || '', autocomplete: 'off', autocapitalize: 'none', placeholder: 'z. B. MaxMuster' });
+  const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
+  return h('div', {}, h('div', { class: 'who1' }, face(me, 84), h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
+    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, paypal: pp.value }); } }, colorPick(color, (c) => { color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Alle in der Runde sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
+    sw('sound', 'Ton'), sw('buzz', 'Vibration', 'iPhones unterstützen das im Browser nicht'),
+    !ARTIFACT && h('p', { class: 'mut' }, `Einladungscode: ${S.code}`), !ARTIFACT && h('button', { class: 'link', onclick: () => { delete mem.token; send({ t: 'logout', token: S.token }); setTimeout(() => location.reload(), 150); } }, 'Abmelden'));
+}
+
+connect(); renderAll();
+if (!ARTIFACT && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

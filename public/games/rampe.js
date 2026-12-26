@@ -1,0 +1,66 @@
+import { CUPS, RAMPE_MODES, land, THROW_MS, goldCup } from '../shared/rampe.js';
+import { Stage, COLORS, fx, swipe, rr, orb, lin, grain, Sparks } from '../ui.js';
+const B = (x, y) => [180 + x * 1.45, 356 - y * 1.12]; // Brett auf Bildschirm
+export default class {
+  constructor(x, snap) {
+    Object.assign(this, x);
+    this.n = RAMPE_MODES[x.mode].balls; this.stage = new Stage(x.box, 360, 580); this.p = snap.p; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null;
+    this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
+      this.wait = true; clearTimeout(this.wt); this.wt = setTimeout(() => { this.wait = false; }, 2500);
+      this.send({ k: 'roll', a: Math.round(Math.max(-1, Math.min(1, slope * 1.65)) * 1000), p: Math.round(1000 * Math.max(0, Math.min(1, 0.12 + speed / 2500))) }); } });
+    this.setTimer(snap.ends); this.show(); this.status('Nach vorn wischen: Tempo ist Weite. Gold zählt doppelt.');
+  }
+  show() { this.setScores(this.p.map((q) => q.total)); }
+  on(d) {
+    if (d.k === 'out') { this.p[d.p].out = true; return; }
+    if (d.k !== 'roll') return;
+    if (d.p !== this.seat) { this.p[d.p] = d.s; this.show(); if (d.d.pts >= 50) this.note(`${this.names[d.p]}: ${d.d.pts} Punkte!`); return; }
+    this.wait = false; this.anim = { t: 0, l: land(d.d, d.d.gold), d }; fx('roll');
+  }
+  frame(dt) {
+    const c = this.stage.begin(), an = this.anim; this.t += dt;
+    this.stage.layer('rampe', (q) => this.board(q));
+    for (let i = 0; i < 13; i++) { const on = Math.floor(this.t * 3 + i) % 3; if (on) { const g = c.createRadialGradient(30 + i * 25, 30, 1, 30 + i * 25, 30, 15); g.addColorStop(0, 'rgba(255,217,119,.75)'); g.addColorStop(1, 'rgba(255,217,119,0)'); c.fillStyle = g; c.fillRect(14 + i * 25, 14, 32, 32); } orb(c, 30 + i * 25, 30, 6, on ? '#ffc94d' : '#b98a4a'); }
+    const nowN = this.p[this.seat].pts.length, gold = an ? an.d.d.gold : nowN < this.n ? goldCup(this.seed, nowN) : -1;
+    if (gold >= 0) { const q = CUPS[gold], [x, y] = B(q.x, q.y), z = 1 + 0.08 * Math.sin(this.t * 6); c.save(); c.shadowColor = '#ffd23f'; c.shadowBlur = 24; c.strokeStyle = '#ffd23f'; c.lineWidth = 7; c.beginPath(); c.ellipse(x, y, q.r * 1.45 * z, q.r * 1.12 * z, 0, 0, 7); c.stroke(); c.restore(); c.fillStyle = '#ffd23f'; c.font = '800 13px Bricolage, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.strokeStyle = '#2a1f3d'; c.lineWidth = 4; c.strokeText('×2', x + q.r * 1.45 + 9, y - q.r); c.fillText('×2', x + q.r * 1.45 + 9, y - q.r); }
+    const ball = (x, y, r, sh) => { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + sh, r, r * 0.6, 0, 0, 7); c.fill(); orb(c, x, y, r, COLORS[this.colors[this.seat]]); };
+    const me = this.p[this.seat], done = me.pts.length + (an ? 1 : 0);
+    if (an) {
+      an.t += dt * 1000; const { l, d } = an, k = an.t / THROW_MS, [lx, ly] = B(l.x, Math.max(-8, l.y)), midx = 180 + (lx - 180) * 0.35;
+      if (k < 0.35) { const u = k / 0.35; ball(180 + (midx - 180) * u, 520 - 136 * u, 17 - 4 * u, 6); }
+      else if (k < 0.72) { const u = (k - 0.35) / 0.37, a = Math.sin(u * Math.PI) * 60; ball(midx + (lx - midx) * u, 384 + (ly - 384) * u - a, 13 - u, 6 + a * 0.8); }
+      else {
+        if (!an.hit) { an.hit = true; fx(l.cup >= 0 && l.cup < 5 ? 'sink' : 'clack'); this.sp.add(lx, ly, d.d.pts >= 50 ? 40 : 8, l.gold ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal'); this.pop = { t: 0, x: lx, y: ly, s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `Kugel ${d.s.pts.length + 1} von ${this.n}`); }
+        const u = (k - 0.72) / 0.28; if (l.cup >= 0 && l.cup < 5) { if (u < 0.6) ball(lx, ly, 12 * (1 - u / 0.6), 2); } else ball(lx + (180 - lx) * u * 0.5, ly + (366 - ly) * u, 12, 3);
+      }
+      if (k >= 1) this.anim = null;
+    } else if (!me.done) ball(180, 520, 17, 7);
+    if (!an && !this.wait && !me.done && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = 478 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
+    this.sw.draw(c);
+    const shown = this.anim && !this.anim.hit ? done - 1 : this.p[this.seat].pts.length;
+    for (let i = 0; i < this.n; i++) { c.fillStyle = i < shown ? 'rgba(255,255,255,.25)' : COLORS[this.colors[this.seat]]; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(17, 566 - i * 13, 5, 0, 7); c.fill(); c.stroke(); }
+    this.sp.draw(c, dt);
+    if (this.pop && (this.pop.t += dt) < 1) { c.globalAlpha = Math.min(1, 2 - this.pop.t * 2); c.font = '800 38px Bricolage, sans-serif'; c.textAlign = 'center'; c.lineWidth = 8; c.strokeStyle = '#2a1f3d'; c.fillStyle = '#fff'; const y = this.pop.y - 20 - this.pop.t * 40; c.strokeText('+' + this.pop.s, this.pop.x, y); c.fillText('+' + this.pop.s, this.pop.x, y); c.globalAlpha = 1; }
+  }
+  board(c) {
+    c.fillStyle = lin(c, 0, 0, 0, 580, '#54203a', '#2a1f3d'); rr(c, 0, 0, 360, 580, 16); c.fill();
+    c.save(); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 20 * this.stage.k; c.shadowOffsetY = 8 * this.stage.k; c.fillStyle = lin(c, 0, 12, 0, 384, '#f0593c', '#a92c2c'); rr(c, 14, 12, 332, 372, 16); c.fill(); c.restore();
+    c.strokeStyle = 'rgba(255,220,180,.5)'; c.lineWidth = 2; rr(c, 17, 15, 326, 366, 14); c.stroke();
+    c.save(); rr(c, 24, 48, 312, 326, 10); c.clip(); c.fillStyle = lin(c, 0, 48, 0, 374, '#3c2a66', '#6d3b7c', '#c55f6a'); c.fillRect(24, 48, 312, 326);
+    c.fillStyle = 'rgba(255,255,255,.06)'; for (let i = 0; i < 16; i++) { c.beginPath(); c.moveTo(180, 220); c.arc(180, 220, 330, i * 0.3927, i * 0.3927 + 0.196); c.fill(); }
+    for (let i = 0; i < 26; i++) { c.fillStyle = 'rgba(255,240,200,.55)'; c.beginPath(); c.arc(30 + ((i * 97) % 300), 54 + ((i * 61) % 150), 1 + (i % 3) * 0.5, 0, 7); c.fill(); } c.restore();
+    [...CUPS].reverse().forEach((q) => {
+      const [x, y] = B(q.x, q.y), big = q.pts === 20, rx = q.r * 1.45, ry = q.r * 1.12, col = q.pts === 100 ? '#e2492f' : q.pts === 50 ? '#f5b82e' : q.pts === 40 ? '#e76ba2' : q.pts === 30 ? '#1b9c9c' : '#f4e6ff';
+      c.save(); c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 9 * this.stage.k; c.shadowOffsetY = 6 * this.stage.k; c.strokeStyle = col; c.lineWidth = 8; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.stroke(); c.restore();
+      if (big) c.fillStyle = 'rgba(255,255,255,.14)'; else { const g = c.createRadialGradient(x, y + ry * 0.5, 1, x, y, rx); g.addColorStop(0, '#3a2c55'); g.addColorStop(1, '#0c0716'); c.fillStyle = g; } c.beginPath(); c.ellipse(x, y, rx - 1, ry - 1, 0, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y - 1.5, rx + 1, ry + 1, 0, 3.4, 5.6); c.stroke();
+      c.fillStyle = '#fff'; c.font = '800 15px Bricolage, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q.pts, x, big ? y + ry - 13 : y);
+    });
+    c.fillStyle = '#fff'; c.font = '800 15px Bricolage, sans-serif'; c.fillText('10', 60, 350); c.fillText('10', 300, 350);
+    c.save(); c.beginPath(); c.moveTo(84, 384); c.lineTo(276, 384); c.lineTo(322, 580); c.lineTo(38, 580); c.clip();
+    for (let i = 0; i < 12; i++) { c.fillStyle = ['#c98a4b', '#bd7e40', '#d3965a'][(i * 5) % 3]; c.beginPath(); c.moveTo(84 + i * 16, 384); c.lineTo(100 + i * 16, 384); c.lineTo(38 + (i + 1) * 23.7, 580); c.lineTo(38 + i * 23.7, 580); c.fill(); }
+    grain(c, 38, 384, 284, 196, 700, 'rgba(255,240,210,.13)', 'rgba(90,40,5,.18)', 2.2); c.fillStyle = lin(c, 0, 384, 0, 580, 'rgba(30,10,30,.45)', 'rgba(255,255,255,.12)', 'rgba(30,10,30,.15)'); c.fillRect(0, 384, 360, 196); c.restore();
+    c.fillStyle = lin(c, 0, 372, 0, 398, '#f2c28a', '#8a5a2d', '#5c3416'); rr(c, 76, 374, 208, 22, 9); c.fill();
+  }
+  destroy() { clearTimeout(this.wt); this.stage.destroy(); }
+}

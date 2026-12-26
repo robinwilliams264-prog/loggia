@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import WebSocket from 'ws';
+import { createApp } from '../server/app.js';
+import { Store, potDeltas } from '../server/store.js';
+
+const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hh-')), 'd.json');
+async function boot(o = {}) {
+  const file = tmp(), app = createApp({ file, code: 'hof', ...o });
+  await new Promise((r) => app.server.listen(0, r));
+  return { app, file, port: app.server.address().port };
+}
+function client(port) {
+  const ws = new WebSocket(`ws://localhost:${port}/ws`), log = [], waits = [];
+  ws.on('message', (d) => { const m = JSON.parse(d); log.push(m); for (const w of [...waits]) if (w.f(m)) { waits.splice(waits.indexOf(w), 1); w.r(m); } });
+  const c = {
+    ws, log, last: (t) => log.findLast((m) => m.t === t),
+    send: (m) => ws.send(JSON.stringify(m)),
+    wait: (f, ms = 5000) => new Promise((r, j) => { if (typeof f === 'string') { const t = f; f = (m) => m.t === t; } waits.push({ f, r }); setTimeout(() => j(new Error('Zeitüberschreitung ' + f)), ms).unref(); }),
+    ask: (m, f, ms) => { const p = c.wait(f, ms); c.send(m); return p; },
+    ready: new Promise((r) => ws.on('open', r)),
+  };
+  return c;
+}
+async function join(port, name, x = {}) {
+  const c = client(port); await c.ready;
+  const m = await c.ask({ t: 'register', name, pin: '1234', code: 'hof', color: 'blau', adult: true, paypal: '', ...x }, 'authed');
+  c.id = m.me; c.token = m.token; return c;
+}
+async function table(a, b, o) {
+  const r = (await a.ask({ t: 'open', ...o }, (m) => m.t === 'room' && m.room)).room;
+  await b.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room);
+  const g = [a.wait('game'), b.wait('game')];
+  a.send({ t: 'ready', on: true }); b.send({ t: 'ready', on: true });
+  if (o.game === 'blech') { // mehr als zwei Plätze: der Tisch startet erst auf Knopfdruck
+    while (!a.last('room').room.seats.every((s) => s.ready)) await a.ask({ t: 'ping' }, 'pong');
+    a.send({ t: 'start' });
+  }
+  return Promise.all(g);
+}
+async function playVier(a, b) { // Platz 0 (a) gewinnt senkrecht
+  let turn = a.last('game').snap.turn, n = 0;
+  for (;;) {
+    const p = a.wait((m) => m.t === 'g' && m.d.k === 'drop');
+    (turn === 0 ? a : b).send({ t: 'in', d: { k: 'drop', c: turn === 0 ? 0 : 3 + (n++ % 2) * 2 } });
+    const { d } = await p;
+    if (d.turn < 0) return d; turn = d.turn;
+  }
+}
+
+test('Pott: Summe ist immer null, Rest-Cent geht nicht verloren', () => {
+  assert.deepEqual(potDeltas(['a', 'b'], ['a'], 200), { a: 200, b: -200 });
+  for (const n of [2, 3, 4]) for (let w = 1; w <= n; w++) for (const st of [1, 50, 199, 200]) {
+    const u = ['a', 'b', 'c', 'd'].slice(0, n), d = potDeltas(u, u.slice(0, w), st);
+    assert.equal(Object.values(d).reduce((x, y) => x + y), 0);
+  }
+});
+test('Kasse: Plan gleicht alle aus, Neustart behält Stand', () => {
+  const f = tmp(), s = new Store(f);
+  const [a, b, c] = ['A1', 'B1', 'C1'].map((name) => s.addUser({ name, pin: '1234', color: 'blau', paypal: '' }).id);
+  s.book({ type: 'match', deltas: { [a]: 400, [b]: -200, [c]: -200 } });
+  s.book({ type: 'match', deltas: { [a]: -100, [b]: 100 } });
+  assert.throws(() => s.book({ type: 'match', deltas: { [a]: 1 } }));
+  assert.equal(s.markPaid(b, a, 999), null);
+  assert.equal(s.confirmPaid(a, 'x', true), null);
+  for (const p of s.plan()) { const q = s.markPaid(p.from, p.to, p.cents); assert.equal(s.confirmPaid(p.from, q.id, true), null); assert.ok(s.confirmPaid(p.to, q.id, true)); }
+  const t = new Store(f);
+  for (const u of [a, b, c]) assert.equal(t.balance(u), 0);
+  assert.deepEqual(t.plan(), []);
+});
+test('Anmeldung: Code, PIN, Token, Sperre, keine Dateien außerhalb', async () => {
+  const { app, port } = await boot();
+  try {
+    const x = client(port); await x.ready;
+    assert.match((await x.ask({ t: 'register', name: 'Eva', pin: '1234', code: 'falsch', adult: true }, 'err')).msg, /code/);
+    const a = await join(port, 'Eva', { paypal: 'https://paypal.me/EvaTest' });
+    await a.wait('lobby');
+    assert.equal(a.last('lobby').users[0].paypal, 'EvaTest');
+    assert.ok(!JSON.stringify(a.log).includes('"salt"'));
+    assert.match((await x.ask({ t: 'register', name: 'eva', pin: '1234', code: 'hof', adult: true }, 'err')).msg, /schon/);
+    const y = client(port); await y.ready;
+    assert.equal((await y.ask({ t: 'auth', token: a.token }, 'authed')).me, a.id);
+    for (let i = 0; i < 6; i++) await x.ask({ t: 'login', name: 'Eva', pin: 'nope' }, 'err');
+    assert.match((await x.ask({ t: 'login', name: 'Eva', pin: '1234' }, 'err')).msg, /5 Minuten/);
+    const get = (p) => new Promise((r) => http.get({ port, path: p }, (res) => { res.resume(); r(res.statusCode); }));
+    assert.equal(await get('/shared/vier.js'), 200);
+    for (const p of ['/../server/store.js', '/shared/../data/hinterhof.json', '/%2e%2e/package.json', '/shared/%2e%2e/server/app.js']) assert.equal(await get(p), 404, p);
+  } finally { app.close(); }
+});
+test('Vier um 2 €: Pott wird gebucht, bezahlt und bestätigt', async () => {
+  const { app, port } = await boot({ maxDebt: 300 });
+  try {
+    const a = await join(port, 'Ada'), b = await join(port, 'Ben');
+    assert.match((await a.ask({ t: 'open', game: 'vier', mode: 'klassisch', stake: 99999 }, 'err')).msg, /Einsatz/);
+    await table(a, b, { game: 'vier', mode: 'klassisch', stake: 200 });
+    const end = b.wait('end'), lob = b.wait((m) => m.t === 'lobby' && m.plan.length, 20000), d = await playVier(a, b);
+    assert.equal(d.line.length, 4);
+    assert.deepEqual((await end).deltas, { [a.id]: 200, [b.id]: -200 });
+    const l = await lob;
+    assert.deepEqual(l.plan, [{ from: b.id, to: a.id, cents: 200 }]);
+    assert.match((await b.ask({ t: 'ready', on: true }, 'err')).msg, /Minus/); // Schuldengrenze
+    const nudge = b.wait('ok'); a.send({ t: 'payout' }); assert.match((await nudge).msg, /Ada möchte/);
+    assert.match((await b.ask({ t: 'payout' }, 'err')).msg, /nichts/);
+    const pend = (await a.ask({ t: 'ping' }, 'pong'), b.send({ t: 'paid', to: a.id, cents: 200 }), await a.wait((m) => m.t === 'lobby' && m.pending.length)).pending[0];
+    const done = await a.ask({ t: 'confirm', id: pend.id, ok: true }, (m) => m.t === 'lobby' && !m.pending.length);
+    assert.ok(done.users.every((u) => u.balance === 0));
+    assert.deepEqual(done.users.map((u) => [u.played, u.won]), [[1, 1], [1, 0]]);
+  } finally { app.close(); }
+});
+test('Aufgeben zahlt aus; Wiederkommen setzt fort; Wegbleiben verliert; alle weg = Erstattung', async () => {
+  const { app, port } = await boot({ graceMs: 500 });
+  try {
+    const a = await join(port, 'Ada'); let b = await join(port, 'Ben');
+    await table(a, b, { game: 'vier', mode: 'klassisch', stake: 100 });
+    let e = a.wait('end'); b.send({ t: 'leave' });
+    assert.deepEqual((await e).winners, [a.id]);
+    a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
+    await table(a, b, { game: 'kicker', mode: 'drei', stake: 100 });
+    let aw = a.wait('away'); b.ws.terminate(); await aw;
+    const t = b.token, id = b.id; b = client(port); await b.ready; b.id = id;
+    const g = b.wait('game'); b.send({ t: 'auth', token: t });
+    assert.equal((await g).seat, 1);
+    e = a.wait('end', 10000); b.ws.terminate();
+    assert.deepEqual((await e).winners, [a.id]); // Mindestfrist 8 s nach Rückkehr
+    assert.equal(app.db.balance(a.id), 200);
+    b = client(port); await b.ready; await b.ask({ t: 'auth', token: t }, 'authed');
+    a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
+    await table(a, b, { game: 'vier', mode: 'blitz', stake: 100 });
+    a.ws.terminate(); b.ws.terminate();
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(app.db.balance(a.id), 200); assert.equal(app.rooms.size, 0);
+  } finally { app.close(); }
+});
+test('Minigolf zu dritt mit Aussteiger, Blechschaden liefert flüssige Bilder', async () => {
+  const { app, port } = await boot();
+  try {
+    const [a, b, c] = [await join(port, 'Ada'), await join(port, 'Ben'), await join(port, 'Cem')];
+    const r = (await a.ask({ t: 'open', game: 'golf', mode: 'kurz', stake: 200 }, (m) => m.t === 'room' && m.room)).room;
+    for (const x of [b, c]) await x.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room);
+    for (const x of [a, b, c]) await a.ask({ t: 'ping' }, 'pong'), x.send({ t: 'ready', on: true });
+    while (!a.last('room').room.seats.every((s) => s.ready)) await a.ask({ t: 'ping' }, 'pong');
+    await a.ask({ t: 'start' }, 'game');
+    const s = await b.ask({ t: 'ping' }, 'pong').then(() => { const p = b.wait((m) => m.t === 'g' && m.d.k === 'shot'); a.send({ t: 'in', d: { k: 'shot', vx: 0, vy: -300, tick: 5 } }); return p; });
+    assert.equal(s.d.p, 0); assert.ok(s.d.end.y < s.d.y || s.d.end.water); // zwei Bahnen haben dort Wasser
+    a.send({ t: 'in', d: { k: 'shot', vx: 9999, vy: 0 } }); // ungültig, wird ignoriert
+    const out = a.wait((m) => m.t === 'g' && m.d.k === 'out'); c.send({ t: 'leave' }); await out;
+    const e = a.wait('end'); b.send({ t: 'leave' });
+    assert.deepEqual((await e).deltas, { [a.id]: 400, [b.id]: -200, [c.id]: -200 });
+    a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
+    await table(a, b, { game: 'blech', mode: 'drei', stake: 0 });
+    const n = a.log.length; await new Promise((x) => setTimeout(x, 1000));
+    const fps = a.log.slice(n).filter((m) => m.d?.k === 'f').length;
+    console.log('  Blechschaden-Bilder pro Sekunde:', fps); assert.ok(fps >= 25);
+  } finally { app.close(); }
+});
