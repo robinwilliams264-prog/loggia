@@ -7,6 +7,7 @@ import * as R from '../shared/rampe.js';
 import * as S from '../shared/blech.js';
 import * as V from '../shared/reversi.js';
 import * as C from '../shared/becher.js';
+import * as L from '../shared/ludo.js';
 
 const int = (v, max) => Number.isInteger(v) && Math.abs(v) <= max;
 
@@ -423,4 +424,67 @@ export class Becher extends Duel {
   state() { return { cups: this.cups, total: this.total, turn: this.turn, balls: this.balls, again: !!this.again, deadline: this.deadline }; }
 }
 
-export const GAMES = { golf: Golf, kicker: Kicker, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };
+// Zufall aus dem Betriebssystem, ohne schiefe Verteilung
+const dice = () => { const a = new Uint8Array(1); do crypto.getRandomValues(a); while (a[0] > 251); return 1 + (a[0] % 6); };
+export class Ludo {
+  static modes = L.LUDO_MODES; static min = 2; static max = 4; static bots = 3;
+  constructor(o) {
+    Object.assign(this, o);
+    this.m = L.LUDO_MODES[this.mode]; this.bots ||= []; this.dice ||= dice;
+    this.pos = L.newPos(this.n); this.out = Array(this.n).fill(false);
+    this.turn = this.first % this.n; this.fresh(); this.plan(600);
+  }
+  fresh() { this.sixes = 0; this.r = 0; this.opts = []; }
+  next() { do this.turn = (this.turn + 1) % this.n; while (this.out[this.turn] && !this.m.team); this.fresh(); }
+  auto() { return this.bots.includes(this.turn) || this.out[this.turn]; } // im Doppel spielt für Ausgestiegene der Computer weiter
+  plan(wait = 0) {
+    clearTimeout(this.timer);
+    this.busy = Date.now() + wait; this.deadline = this.busy + 20000;
+    this.timer = setTimeout(() => this.act(), wait + (this.auto() ? 550 : this.opts.length === 1 ? 150 : 20500));
+  }
+  act() { if (this.over || this.paused) return; if (!this.r) this.roll(); else this.move(L.ludoBot(this.m, this.pos, this.turn, this.opts)); }
+  input(p, d) {
+    if (this.over || this.paused || p !== this.turn || this.out[p] || Date.now() < this.busy - 250) return;
+    if (d.k === 'roll' && !this.r) this.roll();
+    else if (d.k === 'move' && this.r) { const s = this.opts.find((q) => q.o === d.o && (q.i === d.i || (Number.isInteger(d.i) && this.pos[q.o][d.i] === q.from))); if (s) this.move(s); }
+  }
+  roll() {
+    const p = this.turn, r = this.dice();
+    this.sixes = r === 6 ? this.sixes + 1 : 0;
+    const lost = this.sixes === 3, opts = lost ? [] : L.options(this.m, this.pos, p, r);
+    if (opts.length) { this.r = r; this.opts = opts; } else if (r === 6 && !lost) { this.r = 0; this.opts = []; } else this.next(); // auch ohne Zug bringt die 6 einen neuen Wurf
+    this.plan(L.ROLL_MS + (opts.length ? 0 : 650));
+    this.emit({ k: 'roll', p, n: r, lost, none: !opts.length, ...this.state() });
+  }
+  move(s) {
+    const p = this.turn, r = this.r, ms = L.moveMs(s);
+    this.pos = L.apply(this.pos, s);
+    if (L.teamHome(this.m, this.pos, s.o) >= this.m.need) this.win(s.o, `${this.m.need} Korken im Ziel`, ms + 900);
+    else { if (r === 6 || s.hit.length || s.to === L.GOAL) { this.r = 0; this.opts = []; } else this.next(); this.plan(ms); }
+    this.emit({ k: 'move', p, s, ...this.state() });
+  }
+  win(o, reason, ms) {
+    this.stop(); this.turn = -1; this.deadline = 0; this.opts = []; this.r = 0;
+    this.res = { winners: [o, L.mate(this.m, o)].filter((q) => q >= 0 && !this.out[q]).sort(), scores: this.pos.map((_, q) => L.home(this.pos, q)), reason };
+    this.endTimer = setTimeout(() => this.done(), ms);
+  }
+  done() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
+  forfeit(p) {
+    if (this.res) { this.done(); return; }
+    if (this.over) return;
+    this.out[p] = true;
+    const live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
+    if (this.m.team ? live.every((q) => q % 2 !== p % 2) : live.length <= 1) { this.stop(); this.finish({ winners: live, scores: this.pos.map((_, q) => L.home(this.pos, q)), reason: 'aufgegeben' }); return; }
+    if (!this.m.team) this.pos[p] = [-1, -1, -1, -1];
+    if (this.turn === p) { if (!this.m.team) this.next(); this.plan(300); }
+    else if (this.r) this.opts = L.options(this.m, this.pos, this.turn, this.r);
+    this.emit({ k: 'out', p, ...this.state() });
+  }
+  state() { return { pos: this.pos, turn: this.turn, r: this.r, opts: this.opts, deadline: this.deadline, out: this.out }; }
+  snap() { return this.state(); }
+  pause() { if (this.over) return; clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.plan(300); }
+  stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.endTimer); }
+}
+
+export const GAMES = { golf: Golf, kicker: Kicker, ludo: Ludo, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };

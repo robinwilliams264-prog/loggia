@@ -1,11 +1,12 @@
 # Loggia
 
-Acht Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfußball, Becherwurf, Bowling, Kugelrampe, Blechschaden, Vier in Reihe, Wendekorken. Mit Tischen, Chat, Einsatz, Pott und Kasse.
+Neun Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfußball, Becherwurf, Bowling, Kugelrampe, Blechschaden, Vier in Reihe, Wendekorken, Ludo. Mit Tischen, Chat, Einsatz, Pott und Kasse.
 
 ## Die Spiele
 
 - **Minigolf** (2–4): 3 oder 5 Löcher, leicht, mittel oder schwer, 36 Bahnen mit Eis, Sand, Kaugummi, Rohren, Magneten und Windmühlen. Reihum schlagen, fremde Bälle wegschießen. Wer im Wasser landet, kommt zurück auf seinen alten Platz; liegt dort schon jemand, geht es zum Abschlag.
 - **Tischfußball** (2): Tore zum Sieg, Pässe pro Zug und Zahl der Bälle einstellbar. Ein angespielter Mitspieler hält den Ball und die gleiche Seite ist noch mal dran.
+- **Ludo** (1–4): einzeln oder im Doppel 2 gegen 2, kurz oder lang, Sternfelder sicher oder aus. Allein geht es gegen drei Computer.
 - **Becherwurf** (2), **Bowling** (2–4), **Kugelrampe** (2–4), **Blechschaden** (2–4), **Vier in Reihe** (2), **Wendekorken** (2)
 
 ## Starten

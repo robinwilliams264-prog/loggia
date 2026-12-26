@@ -9,6 +9,6 @@ for (const f of ['app.js', 'ui.js', 'meta.js', 'style.css', 'games', 'fonts']) c
 cp('shared', 'shared'); cp('server/games.js', 'engine/games.js'); cp('artifact/net.js', 'net.js');
 let html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 html = html.replace(/<link rel="(manifest|icon|apple-touch-icon)".*\n/g, '').replace(/<meta name="apple-.*\n/g, '').replace(/(href|src)="\//g, '$1="')
-  .replace('</title>', '</title>\n<meta name="claude:search" content="Loggia ist eine App mit acht Minispielen für Freunde: Minigolf, Tischfußball mit Kronkorken, Becherwurf, Bowling, Kugelrampe, Roboter-Arena Blechschaden, Vier in Reihe und Wendekorken. Man eröffnet Tische, spielt live gegeneinander, chattet und verrechnet kleine Einsätze in einer gemeinsamen Kasse. Abendstimmung mit Rundbögen und Lichterkette, Kronkorken als Spielfiguren, Level und Rangliste. Auch: Spielesammlung, Partyspiele, Multiplayer.">');
+  .replace('</title>', '</title>\n<meta name="claude:search" content="Loggia ist eine App mit neun Minispielen für Freunde: Minigolf, Tischfußball mit Kronkorken, Becherwurf, Bowling, Kugelrampe, Roboter-Arena Blechschaden, Vier in Reihe, Wendekorken und Ludo (einzeln oder 2 gegen 2). Man eröffnet Tische, spielt live gegeneinander, chattet und verrechnet kleine Einsätze in einer gemeinsamen Kasse. Abendstimmung mit Rundbögen und Lichterkette, Kronkorken als Spielfiguren, Level und Rangliste. Auch: Spielesammlung, Partyspiele, Multiplayer.">');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 console.log('artifact/dist fertig');

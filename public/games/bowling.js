@@ -1,6 +1,8 @@
 import { LW, FOUL, BR, BOWL_MODES, newRoll, stepRoll, scoreCard } from '../shared/bowling.js';
-import { Stage, COLORS, fx, swipe, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
+import { Stage, COLORS, fx, swipe, flick, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
 const P = (x, y) => { const t = (y + 70) / 710, k = 0.8 + 0.72 * t * t * 0.55 + 0.72 * t * 0.45; return [180 + (x - LW / 2) * k, 150 + t * 370, k]; };
+// So steil, dass die Kugel am Schirm genau der Wischrichtung folgt
+const AIM = (P(0, 150)[1] - P(0, FOUL)[1]) / (150 - FOUL) / P(0, 150)[2];
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
@@ -8,11 +10,12 @@ export default class {
     this.p = snap.p; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.seat].standing;
     const lim = (v, m) => Math.max(-m, Math.min(m, v));
     this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done,
-      move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / 1.5)); }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
+      move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / P(0, FOUL)[2])); const n = Math.round(this.x / 10); if (n !== this.nx) { this.nx = n; fx('tick', 0.3); } }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
       go: ({ slope, speed, curve }) => {
-        const v = Math.round(430 + 460 * Math.max(0, Math.min(1, (speed - 300) / 1700)));
-        this.wait = true; clearTimeout(this.wt); this.wt = setTimeout(() => { this.wait = false; }, 2500); this.x = Math.round(this.x);
-        this.send({ k: 'roll', x: this.x, a: Math.round(lim(slope * 0.46 * v, 160)), v, s: Math.round(lim(curve * 5, 3)) }); } });
+        const v = Math.round(430 + 460 * flick(speed)); this.x = Math.round(this.x);
+        const d = { x: this.x, a: Math.round(lim(slope * AIM * v, 160)), v, s: Math.round(lim(curve * 5, 3)) };
+        this.send({ k: 'roll', ...d }); this.start(d); // sofort losrollen, der Server zählt gleich mit
+        clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 6000); } });
     this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann nach vorn wischen. Bogen gibt Drall.');
   }
   show() { this.setScores(this.p.map((q) => q.total)); }
@@ -20,14 +23,16 @@ export default class {
     if (d.k === 'out') { this.p[d.p].out = true; return; }
     if (d.k !== 'roll') return;
     if (d.p !== this.seat) { this.p[d.p] = d.s; this.show(); this.note(`${this.names[d.p]}: ${d.d.down === 10 ? 'Strike!' : d.d.down + (d.d.down === 1 ? ' Pin' : ' Pins')}`); return; }
-    this.wait = false; this.anim = { w: newRoll(d.d, d.d.before), acc: 0, d, hold: 0.7 }; fx('roll');
+    if (!this.anim) this.start(d.d);
+    this.anim.d = d;
   }
+  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.7 }; fx('roll'); }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     if (an) {
       an.acc += dt * 240;
-      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 40) fx('crash', an.w.hit / 700); }
-      if (an.w.over && (an.hold -= dt) <= 0) {
+      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 25) fx('crash', an.w.hit / 800); if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
+      if (an.w.over && (an.hold -= dt) <= 0 && an.d) {
         const { d } = an; this.p[this.seat] = d.s; this.st = d.s.standing; this.anim = null; this.show();
         const sp = d.d.down < 10 && d.d.before.filter(Boolean).length < 10 && d.d.before.filter(Boolean).length === d.d.down;
         this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : d.d.down === 10 && d.d.before.every(Boolean) ? 'Strike!' : sp ? 'Spare!' : `${d.d.down} ${d.d.down === 1 ? 'Pin' : 'Pins'}`);
@@ -46,7 +51,9 @@ export default class {
     this.front(c);
     if (!an && !this.wait && !this.p[this.seat].done) { // Pfeile laden zum Wischen ein
       if (!this.sw.on) for (let q = 0; q < 3; q++) { const [x, y] = P(this.x, FOUL - 60 - q * 34); c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - 11, y + 6); c.lineTo(x, y - 5); c.lineTo(x + 11, y + 6); c.stroke(); } c.globalAlpha = 1; }
-    this.sw.draw(c);
+    const am = this.sw.aim(); // Laufrichtung schon beim Wischen zeigen
+    if (am && am.dy > 40) { const dots = 14; for (let q = 1; q < dots; q++) { const y = FOUL - q * 36, bx = this.x + Math.max(-0.36, Math.min(0.36, am.slope * AIM)) * (FOUL - y); if (bx < 0 || bx > LW) break; const [x, yy, k] = P(bx, y); c.fillStyle = `rgba(255,255,255,${0.85 - q / dots * 0.6})`; c.beginPath(); c.arc(x, yy, 3.4 * k, 0, 7); c.fill(); } }
+    this.sw.draw(c); this.sw.meter(c, 338, 400, 150);
     this.sp.draw(c, dt);
     if (this.big && (this.big.t += dt) < 1.3) { const z = Math.min(1, this.big.t * 6); c.save(); c.translate(180, 270); c.scale(z, z); c.rotate(-0.08); c.font = '800 60px Bricolage, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 14; c.strokeStyle = '#2a1f3d'; c.fillStyle = '#f5b82e'; c.strokeText(this.big.s, 0, 0); c.fillText(this.big.s, 0, 0); c.restore(); }
     c.restore();

@@ -1,5 +1,5 @@
 import { LEVELS, GOLF_MODES, GW, GH, BALL, HOLE, VMAX, MAX_STROKES, TICKS_PER_MS, moverAt, spinAt, newWorld, stepWorld, inPoly } from '../shared/golf.js';
-import { Stage, COLORS, fx, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
+import { Pull, Stage, COLORS, fx, rr, orb, lin, grain, tint, drawCap, Sparks } from '../ui.js';
 const poly = (c, p) => { c.beginPath(); p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
 const zone = (c, z) => { if (z.r) { c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); } else rr(c, z.x, z.y, z.w, z.h, 6); };
 const THEMES = { // Rasen hell/dunkel, Bande hell/dunkel, Pflaster hell/dunkel
@@ -16,9 +16,9 @@ export default class {
     this.stage = new Stage(x.box, GW, GH); this.t = 0; this.sp = new Sparks(); this.queue = [];
     this.sight = { leicht: 420, mittel: 150, schwer: 40 }[GOLF_MODES[x.mode].diff]; // Länge der Ziellinie in Rechenschritten
     this.load(snap);
-    this.stage.ondown = (p) => { if (this.free()) this.drag = { id: p.id, x: p.x, y: p.y, dx: 0, dy: 0 }; };
-    this.stage.onmove = (p) => { const d = this.drag; if (d?.id === p.id) { d.dx = d.x - p.x; d.dy = d.y - p.y; } };
-    this.stage.onup = (p) => { if (this.drag?.id === p.id) { const v = this.aim(); this.drag = null; if (v && this.free()) this.shoot(v); } };
+    this.stage.ondown = (p) => { if (this.free() && !this.drag) { this.drag = new Pull(p, 165, 1.35); fx('tap', 0.5); } };
+    this.stage.onmove = (p) => { if (this.drag?.id === p.id) this.drag.move(p); };
+    this.stage.onup = (p) => { if (this.drag?.id === p.id) { this.drag.end(p); const v = this.aim(); this.drag = null; if (v && this.free()) this.shoot(v); } };
     this.stage.oncancel = () => { this.drag = null; };
   }
   load(s) {
@@ -37,15 +37,13 @@ export default class {
   tick() { return Math.max(0, Math.floor((this.now() - this.s.start) * TICKS_PER_MS)); }
   free() { return this.turn === this.seat && !this.w && !this.card && !this.queue.length && !this.b[this.seat].done; }
   aim() {
-    const { dx, dy } = this.drag, l = Math.hypot(dx, dy);
-    if (l < 10) return null;
-    const p = Math.min(1, l / 150) * (VMAX - 1);
-    return { vx: Math.round((dx / l) * p), vy: Math.round((dy / l) * p) };
+    const v = this.drag.v, p = v && v.p * (VMAX - 1);
+    return v && { vx: Math.round(v.x * p), vy: Math.round(v.y * p) || (Math.round(v.x * p) ? 0 : 1) };
   }
   shoot({ vx, vy }) { // sofort losrollen, der Server bestätigt gleich
     const tick = this.tick();
     this.w = newWorld(this.l, this.b, this.seat, vx, vy, tick); this.mine = { vx, vy, tick }; this.end = null;
-    fx('putt', Math.hypot(vx, vy) / VMAX + 0.3); this.setTimer(0);
+    fx('putt', Math.hypot(vx, vy) / VMAX); this.setTimer(0); this.putter = { t: 0, x: this.spot(this.seat)[0], y: this.spot(this.seat)[1], w: Math.atan2(vy, vx), p: Math.hypot(vx, vy) / VMAX };
     this.send({ k: 'shot', vx, vy, tick });
     clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.mine && !this.end) { this.w = null; this.mine = null; } }, 4000);
   }
@@ -56,7 +54,7 @@ export default class {
   }
   next() {
     const d = this.queue.shift(); if (!d) return;
-    if (d.k === 'shot') { this.w = newWorld(this.l, d.from, d.p, d.vx, d.vy, d.tick); this.end = d; this.drag = null; this.setTimer(0); fx('putt', 0.5); return; }
+    if (d.k === 'shot') { this.w = newWorld(this.l, d.from, d.p, d.vx, d.vy, d.tick); this.end = d; this.drag = null; this.setTimer(0); fx('putt', 0.6 * Math.hypot(d.vx, d.vy) / VMAX); return; }
     if (d.k === 'hole') this.load(d.s);
     else if (d.k === 'card') { this.s.scores = d.scores; this.s.pts = d.pts; this.card = d; this.scoresUp(); fx('goal', 0.6); }
     else { if (d.k === 'out') this.s.out[d.p] = true; this.apply(d); if (d.k === 'skip') { fx('oops', 0.4); if (d.p === this.seat) this.status('Zeit um, das kostet einen Schlag'); } }
@@ -67,7 +65,7 @@ export default class {
     while (!w.over && w.tick + w.n < tick && guard--) {
       const was = w.b.map((s) => s && (s.sunk || s.reset));
       stepWorld(w);
-      if (w.knock > 25) { fx('clack', Math.min(1, w.knock / 260)); this.sp.add(w.kx, w.ky, 7, ['#fff', '#ffd23f'], 100, { r: 2.2, life: 0.35, g: 0 }); }
+      if (w.knock > 12) { fx('clack', w.knock / 300); if (w.knock > 220) this.shake = 0.12; this.sp.add(w.kx, w.ky, 7, ['#fff', '#ffd23f'], 100, { r: 2.2, life: 0.35, g: 0 }); }
       w.b.forEach((s, i) => {
         if (!s) return;
         if (s.sunk && !was[i]) { fx('sink'); this.b[i].pop = 0.6; this.sp.add(s.x, s.y, 26, ['#f5b82e', '#fff', COLORS[this.colors[i]]], 150, { up: 60 }); }
@@ -77,7 +75,7 @@ export default class {
         if (s.stuck) { fx('oops', 0.5); this.sp.add(s.x, s.y, 9, ['#ff9ccb', '#ffd3e6'], 60, { g: 0 }); }
         if (s.pipe) { fx('pipe'); this.sp.add(s.x, s.y, 8, ['#fff', '#bfe3d6'], 60, { g: 0 }); this.b[i].trail = []; }
         if (s.hit > 90) this.sp.add(s.x, s.y, 3, ['#ffe2b0', '#fff'], 70, { r: 1.8, life: 0.3 });
-        if (s.hit > 25) fx('clack', s.hit / 400);
+        if (s.hit > 12) fx('wall', s.hit / 420);
       });
     }
     w.b.forEach((s, i) => { const b = this.b[i]; if (!s) return; b.x = s.x; b.y = s.y; b.on = true; b.sim = s; b.gone = s.reset || s.sunk; if (!s.over) { b.trail.push([s.x, s.y]); if (b.trail.length > 16) b.trail.shift(); } });
@@ -94,13 +92,17 @@ export default class {
     this.t += dt;
     if (this.w) this.run(tick);
     this.stage.layer(l.name, (q) => this.ground(q, l));
+    this.shake = Math.max(0, (this.shake || 0) - dt); c.save(); if (this.shake) c.translate((Math.random() - 0.5) * 20 * this.shake, (Math.random() - 0.5) * 20 * this.shake);
     this.live(c, l);
     const v = this.drag && this.free() && this.aim();
     if (v) this.sightline(c, l, v, tick);
     const order = this.b.map((_, i) => i).sort((a, b) => (a === this.seat) - (b === this.seat));
     for (const i of order) this.ball(c, l, i, dt);
     this.moving(c, l, tick);
-    this.sp.draw(c, dt);
+    this.sp.draw(c, dt); c.restore();
+    const pu = this.putter, mv = v && Math.hypot(v.vx, v.vy) / VMAX; // Schläger holt aus und schwingt durch
+    if (v) this.club(c, ...this.spot(this.seat), Math.atan2(v.vy, v.vx), 13 + 30 * mv, 1);
+    else if (pu && (pu.t += dt) < 0.22) this.club(c, pu.x, pu.y, pu.w, 13 + 30 * pu.p - Math.min(1, pu.t / 0.06) * (22 + 30 * pu.p), 1 - pu.t / 0.22);
     if (v) { // Kraftring
       const b = this.spot(this.seat), p = Math.hypot(v.vx, v.vy) / VMAX;
       c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 7; c.beginPath(); c.arc(b[0], b[1], 19, 0, 7); c.stroke();
@@ -108,6 +110,12 @@ export default class {
     }
     if (this.tip && (this.tip.t += dt) < 3.4 && !this.card) { const q = this.tip, a = Math.min(1, q.t * 5, (3.4 - q.t) * 3); c.globalAlpha = a; c.font = '700 14px Bricolage, sans-serif'; const w = Math.min(340, c.measureText(q.s).width + 28); c.fillStyle = 'rgba(42,31,61,.9)'; rr(c, 180 - w / 2, 8, w, 30, 15); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q.s, 180, 24, w - 16); c.globalAlpha = 1; }
     if (this.card) this.drawCard(c);
+  }
+  club(c, x, y, w, back, a) {
+    c.save(); c.globalAlpha = a; c.translate(x, y); c.rotate(w); c.translate(-back, 0);
+    c.fillStyle = 'rgba(0,0,0,.28)'; rr(c, -5, -9, 7, 24, 3); c.fill();
+    c.strokeStyle = '#2a1f3d'; c.lineWidth = 3.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(-3, 0); c.lineTo(-26, 34); c.stroke(); c.strokeStyle = '#e2492f'; c.lineWidth = 5.5; c.beginPath(); c.moveTo(-19, 24); c.lineTo(-26, 34); c.stroke();
+    c.fillStyle = lin(c, -6, 0, 2, 0, '#8f86a3', '#fff', '#c9c4d6'); rr(c, -6, -12, 8, 24, 3); c.fill(); c.restore();
   }
   spot(i) { const b = this.b[i]; return b.on ? [b.x, b.y] : this.l.tee; }
   // Ziellinie: rechnet den Schlag voraus, auch über Banden, bis zum ersten Ball

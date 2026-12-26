@@ -1,15 +1,17 @@
 import { AW, AH, CX, CY, BOTS, ACTS, BOMB, ROCK_R, DT, newFight, stepFight } from '../shared/blech.js';
-import { Stage, COLORS, fx, h, rr, lin, grain, tint, orb, Sparks } from '../ui.js';
+import { Pull, Stage, COLORS, fx, buzz, h, rr, lin, grain, tint, orb, Sparks } from '../ui.js';
 const KEEP = 92; // Zieh-Länge für volle Kraft
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.stage = new Stage(x.box, AW, AH); this.t = 0; this.sp = new Sparks(); this.queue = []; this.pops = []; this.rings = []; this.act = 0; this.v = null; this.fall = {}; this.look = {};
     this.apply(snap);
-    this.stage.ondown = (e) => { if (this.free() && this.act !== 2) this.drag = { id: e.id, x: e.x, y: e.y }; };
-    this.stage.onmove = (e) => { const d = this.drag; if (!d || d.id !== e.id) return; const dx = e.x - d.x, dy = e.y - d.y, l = Math.hypot(dx, dy); if (l > 8) { const k = Math.min(1, l / KEEP) * 100 / l; this.v = { x: Math.trunc(dx * k), y: Math.trunc(dy * k) }; this.fire.disabled = false; } };
-    this.stage.onup = this.stage.oncancel = (e) => { if (this.drag?.id === e.id) this.drag = null; };
+    this.stage.ondown = (e) => { if (this.free() && this.act !== 2) this.drag = new Pull(e, KEEP + 8); };
+    this.stage.onmove = (e) => { const d = this.drag; if (!d || d.id !== e.id) return; d.move(e); this.take(d.v); };
+    this.stage.onup = (e) => { if (this.drag?.id === e.id) { this.take(this.drag.end(e)); this.drag = null; } };
+    this.stage.oncancel = (e) => { if (this.drag?.id === e.id) this.drag = null; };
   }
+  take(q) { if (!q || !this.free()) return; const v = { x: Math.trunc(-q.x * q.p * 100), y: Math.trunc(-q.y * q.p * 100) }; if (v.x || v.y) { this.v = v; this.fire.disabled = false; } } // hier zeigt der Finger zum Ziel
   free() { return this.st.b[this.seat].up && !this.done[this.seat] && !this.w && !this.queue.length; }
   apply(d) {
     const nu = this.round !== d.round || this.st?.turn !== d.st.turn;
@@ -43,8 +45,8 @@ export default class {
     while (this.acc >= DT && !w.over) {
       this.acc -= DT; stepFight(w);
       for (const [k, a, b, r] of w.ev) {
-        if (k === 'boom') { this.rings.push({ x: a, y: b, r, t: 0 }); this.sp.add(a, b, 26, ['#ffd23f', '#ff7a4d', '#fff', '#5c4a70'], 60 + r * 3.4, { life: 0.55, r: 4, g: 0 }); fx('crash', 0.9); this.shake = 0.28; }
-        if (k === 'hit') this.pops.push({ x: w.b[a].x, y: w.b[a].y - 26, s: '−' + b, t: 0, me: a === this.seat });
+        if (k === 'boom') { this.rings.push({ x: a, y: b, r, t: 0 }); this.sp.add(a, b, 26, ['#ffd23f', '#ff7a4d', '#fff', '#5c4a70'], 60 + r * 3.4, { life: 0.55, r: 4, g: 0 }); fx('crash', r / 48); this.shake = 0.28; }
+        if (k === 'hit') { if (a === this.seat) buzz([60, 30, 40], 3); } if (k === 'hit') this.pops.push({ x: w.b[a].x, y: w.b[a].y - 26, s: '−' + b, t: 0, me: a === this.seat });
         if (k === 'splash') { this.sp.add(a, b, 18, ['#fff', '#9fd0ff'], 100, { up: 60 }); fx('splash', 0.5); }
         if (k === 'clack') { fx('clack', 0.5); this.sp.add(a, b, 5, ['#fff', '#ffe08a'], 90, { life: 0.3, r: 2, g: 0 }); }
         if (k === 'fall' || k === 'dead') { this.fall[a] = { t: 0, x: w.b[a].x, y: w.b[a].y, dead: k === 'dead' }; fx(k === 'fall' ? 'splash' : 'crash'); this.sp.add(w.b[a].x, w.b[a].y, 34, k === 'fall' ? ['#fff', '#9fd0ff', '#5aa5ee'] : ['#ffd23f', '#ff7a4d', '#2a1f3d'], 170, { up: 60, r: 4 }); }

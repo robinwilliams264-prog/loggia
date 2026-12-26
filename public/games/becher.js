@@ -1,5 +1,5 @@
 import { CUP_R, FLY, toss } from '../shared/becher.js';
-import { Stage, COLORS, fx, swipe, rr, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
+import { Stage, COLORS, fx, swipe, flick, rr, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
 // Tisch in Perspektive: Bildschirmpunkt und Maßstab
 const P = (x, y) => { const t = y / 230, k = 1.42 - 0.62 * t; return [180 + x * k * 1.05, 520 - 330 * (t * 1.28 - 0.28 * t * t), k]; };
 export default class {
@@ -7,17 +7,19 @@ export default class {
     Object.assign(this, x);
     this.stage = new Stage(x.box, 360, 560); this.t = 0; this.sp = new Sparks(); this.queue = []; this.gone = [];
     this.apply(snap);
-    this.sw = swipe(this.stage, { can: () => this.turn === this.seat && !this.an && !this.queue.length && !this.wait, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
-      this.wait = true; clearTimeout(this.wt); this.wt = setTimeout(() => { this.wait = false; }, 2000);
-      this.send({ k: 'toss', a: Math.round(Math.max(-1, Math.min(1, slope * 1.9)) * 1000), p: Math.round(1000 * Math.max(0, Math.min(1, 0.2 + speed / 2600))) });
+    this.sw = swipe(this.stage, { can: () => this.turn === this.seat && !this.an && !this.queue.length, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
+      const p = Math.round(1000 * flick(speed)), y = 20 + p * 0.21, [px, py] = P(1, y), x = slope * (505 - py) / (px - 180); // landet genau in Wischrichtung
+      const d = { a: Math.round(Math.max(-1, Math.min(1, x / (50 + y * 0.45))) * 1000), p };
+      this.send({ k: 'toss', ...d }); this.queue.push({ k: 'toss', p: this.seat, d, from: this.cups[1 - this.seat], guess: true }); this.next(); // sofort werfen
+      clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.an?.d.guess) { this.an = null; this.next(); } }, 5000);
     } });
   }
   apply(d) {
     this.cups = d.cups; this.turn = d.turn; this.balls = d.balls; this.setTurn(d.turn); this.setTimer(d.deadline); this.setScores([d.total - d.cups[1].length, d.total - d.cups[0].length]);
     if (d.turn >= 0) this.status((d.again ? 'Beide drin, gleich noch mal! ' : '') + (d.turn === this.seat ? `Du bist dran: nach vorn wischen (${d.balls} ${d.balls === 1 ? 'Ball' : 'Bälle'})` : `${this.names[d.turn]} wirft`));
   }
-  on(d) { if (d.k === 'toss' || d.k === 'skip') { this.wait = false; this.queue.push(d); if (!this.an) this.next(); } }
-  next() { const d = this.queue.shift(); if (!d) return; if (d.k === 'skip') { this.apply(d); this.next(); return; } this.an = { d, t: 0, l: toss(d.from, d.d) }; this.setTimer(0); this.status(''); fx('putt', 0.6); }
+  on(d) { if (d.k === 'toss' || d.k === 'skip') { if (this.an?.d.guess && d.k === 'toss' && d.p === this.seat) { this.an.d = d; return; } if (this.an?.d.guess) this.an = null; this.queue.push(d); if (!this.an) this.next(); } }
+  next() { const d = this.queue.shift(); if (!d) return; if (d.k === 'skip') { this.apply(d); this.next(); return; } this.an = { d, t: 0, l: toss(d.from, d.d) }; this.setTimer(0); this.status(''); if (d.p !== this.seat) fx('throw', 0.3); }
   frame(dt) {
     const c = this.stage.begin(), an = this.an; this.t += dt;
     const who = an ? an.d.p : this.turn >= 0 ? this.turn : this.lastWho ?? this.seat, foe = 1 - who; this.lastWho = who;
@@ -28,10 +30,10 @@ export default class {
       const { l } = an, u = Math.min(1, an.t / FLY);
       if (u >= 1 && !an.hit) {
         an.hit = true; const [sx, sy] = P(l.x, l.y);
-        if (l.hit >= 0) { fx('splash'); fx('goal', 0.5); this.sp.add(sx, sy - 34, 30, ['#ffd977', '#fff', '#f5b82e'], 150, { up: 120 }); this.txt = { t: 0, s: 'Drin!', x: sx, y: sy - 60 }; } else if (l.rim >= 0) { fx('clack'); this.txt = { t: 0, s: 'Rand!', x: sx, y: sy - 60 }; } else fx('clack', 0.5);
+        if (l.hit >= 0) { fx('splash'); fx('goal', 0.5); this.sp.add(sx, sy - 34, 30, ['#ffd977', '#fff', '#f5b82e'], 150, { up: 120 }); this.txt = { t: 0, s: 'Drin!', x: sx, y: sy - 60 }; } else if (l.rim >= 0) { fx('clack'); this.txt = { t: 0, s: 'Rand!', x: sx, y: sy - 60 }; } else fx('wall', 0.5);
       }
       if (an.hit && l.hit >= 0) cups = cups.filter((_, i) => i !== l.hit);
-      if (an.t > FLY + 0.6) { const d = an.d; this.an = null; this.apply(d); this.next(); }
+      if (an.t > FLY + 0.6 && !an.d.guess) { const d = an.d; this.an = null; this.apply(d); this.next(); }
     }
     const items = cups.map(([x, y]) => ({ y, d: () => this.cup(c, x, y, COLORS[this.colors[foe]]) }));
     if (an) items.push({ y: an.hit && an.l.hit < 0 ? 0 : an.l.y + 1, d: () => this.flight(c, an) });
@@ -40,13 +42,14 @@ export default class {
       for (let i = 0; i < this.balls; i++) { const x = 180 + (i ? 52 : 0), y = 505; c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.ellipse(x, y + 13, 15, 5, 0, 0, 7); c.fill(); orb(c, x, y, i ? 11 : 15, '#f7f3ea'); }
       if (this.turn === this.seat && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = 470 - q * 22; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
     }
+    if (this.turn === this.seat) this.sw.meter(c, 338, 390, 150);
     this.sw.draw(c); this.sp.draw(c, dt);
     if (this.txt && (this.txt.t += dt) < 0.9) { const q = this.txt; c.globalAlpha = Math.min(1, 2 - q.t * 2.2); c.font = '800 34px Bricolage, sans-serif'; c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 8; c.strokeStyle = '#2a1f3d'; c.fillStyle = '#ffd23f'; c.strokeText(q.s, q.x, q.y - q.t * 30); c.fillText(q.s, q.x, q.y - q.t * 30); c.globalAlpha = 1; }
   }
   flight(c, { t, l }) {
     const u = Math.min(1, t / FLY), [ex, ey, k] = P(l.x, l.y), top = l.hit >= 0 || l.rim >= 0 ? 34 * k : 0;
     let x = 180 + (ex - 180) * u, y = 505 + (ey - top - 505) * u - Math.sin(u * Math.PI) * 150, r = 15 - 7 * u;
-    if (u >= 1) { const v = (t - FLY) / 0.6; if (l.hit >= 0) return; const s = l.x >= 0 ? 1 : -1; x += s * v * 90; y += v * 70 - Math.abs(Math.sin(v * Math.PI * 2)) * 40 * (1 - v); c.globalAlpha = Math.max(0, 1 - v); } else { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, 505 + (ey - 505) * u, r, r * 0.4, 0, 0, 7); c.fill(); }
+    if (u >= 1) { const v = Math.min(1, (t - FLY) / 0.6); if (l.hit >= 0) return; const s = l.x >= 0 ? 1 : -1; x += s * v * 90; y += v * 70 - Math.abs(Math.sin(v * Math.PI * 2)) * 40 * (1 - v); c.globalAlpha = Math.max(0, 1 - v); } else { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, 505 + (ey - 505) * u, r, r * 0.4, 0, 0, 7); c.fill(); }
     orb(c, x, y, r, '#f7f3ea'); c.globalAlpha = 1;
   }
   cup(c, x, y, col) {

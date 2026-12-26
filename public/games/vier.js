@@ -7,7 +7,7 @@ export default class {
     this.stage = new Stage(x.box, 360, this.top + this.s * this.m.rows + 34);
     this.board = snap.board; this.turn = snap.turn; this.last = snap.last; this.drops = []; this.hover = null; this.t = 0; this.jokers = snap.jokers || [0, 0]; this.sp = new Sparks();
     const col = (p) => Math.max(0, Math.min(this.m.cols - 1, Math.floor(p.x / this.s)));
-    this.stage.ondown = this.stage.onmove = (p) => { if (this.turn === this.seat && (p.x || p.y)) this.hover = col(p); };
+    this.stage.ondown = this.stage.onmove = (p) => { if (this.turn === this.seat && !this.sent && (p.x || p.y)) { const q = col(p); if (q !== this.hover) fx('tick', q / this.m.cols); this.hover = q; } };
     this.stage.onup = (p) => this.play(col(p));
     this.stage.oncancel = () => { this.hover = null; };
     this.key = (e) => { const n = +e.key - 1; if (n >= 0 && n < this.m.cols) this.play(n); };
@@ -53,7 +53,7 @@ export default class {
     for (const d of this.drops) {
       d.v += 2600 * dt; d.y += d.v * dt;
       const end = Y(d.r);
-      if (d.y > end) { d.y = end; if (!d.hits++) { fx('drop'); this.sp.add((d.c + 0.5) * s, end + s * 0.4, 5, ['#fff', '#cfe0db'], 50, { r: 1.8, life: 0.35 }); } d.v *= -0.32; if (d.hits > 3) d.done = true; }
+      if (d.y > end) { d.y = end; if (d.hits) fx('bounce', d.hits > 1 ? 0.13 : 0.4); if (!d.hits++) { fx('drop'); this.sp.add((d.c + 0.5) * s, end + s * 0.4, 5, ['#fff', '#cfe0db'], 50, { r: 1.8, life: 0.35 }); } d.v *= -0.32; if (d.hits > 3) d.done = true; }
     }
     this.drops = this.drops.filter((d) => !d.done);
     const me = this.colors[this.seat];

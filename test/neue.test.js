@@ -160,7 +160,7 @@ test('Becherwurf: Dreieck, alle Becher erreichbar, beide drin heißt noch mal, P
   let hit = 0; for (let i = 0; i < 2000; i++) { const d = C.tossBot(C.rack(6)); assert.ok(C.validToss(d)); if (C.toss(C.rack(6), d).hit >= 0) hit++; } console.log('  Bot trifft', (hit / 20).toFixed(0), '%');
 });
 
-globalThis.addEventListener ||= () => {}; const { swipe } = await import('../public/ui.js');
+globalThis.addEventListener ||= () => {}; const { swipe, Pull, flick } = await import('../public/ui.js');
 test('Untergründe: Eis weit, Sand kurz, Kaugummi klebt und schwächt, Trampolin fliegt, Magnet lenkt', () => {
   const lv = (x) => ({ outline: [[0, 0], [360, 0], [360, 600], [0, 600]], hole: [20, 20], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]], ...x });
   const all = [{ x: 0, y: 0, w: 360, h: 600 }], go = (x, v = -250) => 550 - GG.runShot(lv(x), 180, 550, 0, v, 0).y;
@@ -179,4 +179,51 @@ test('Wischen: feine Bewegungen, Richtung, Tempo, Drall, zu zaghaft', () => {
   run((k) => [100 + 60 * k * k, 500 - 200 * k], 200); assert.ok(out[1].curve > 0.2);
   run((k) => [100 + 50 * k, 500], 200); assert.equal(out.length, 2); assert.ok(moved > 45);
   run((k) => [100, 500 - 25 * k], 200); assert.equal(out.length, 2); assert.ok(weak >= 1);
+});
+
+test('Wischen: das Tempo beim Loslassen zählt, Zittern verfälscht die Richtung kaum', () => {
+  const st = {}, out = []; swipe(st, { can: () => true, go: (g) => out.push(g) });
+  const run = (f, ms, n = 40) => { st.ondown({ id: 1, x: 100, y: 500, t: 0 }); for (let i = 1; i <= n; i++) { const [x, y] = f(i / n); st.onmove({ id: 1, x, y, t: ms * i / n }); } st.onup({ id: 1, x: 100, y: 200, t: ms + 5 }); return out.at(-1); };
+  const slow = run((k) => [100, 500 - 200 * k], 300), late = run((k) => [100, 500 - 200 * k ** 3], 300); assert.ok(late.speed > slow.speed * 1.8, `${slow.speed} ${late.speed}`);
+  let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5; const a = [];
+  for (let i = 0; i < 40; i++) a.push(run((k) => [100 + 40 * k + rnd() * 6, 500 - 200 * k], 200).slope); assert.ok(a.every((v) => Math.abs(v - 0.2) < 0.03), Math.max(...a.map((v) => Math.abs(v - 0.2))));
+  assert.equal(flick(100), 0); assert.equal(flick(9999), 1); assert.ok(Math.abs((flick(1100) - flick(1000)) - (flick(2200) - flick(2000))) < 1e-9);
+});
+test('Ziehen: Abrutschen beim Loslassen ändert den Schuss nicht, schnelles Ziehen schon, Abbrechen geht', () => {
+  const go = (pts) => { const q = new Pull({ id: 1, x: 200, y: 200, t: 0 }, 150); let l; for (const [x, y, t] of pts) q.move(l = { id: 1, x, y, t }); return [q, q.end({ ...l, t: l.t + 4 })]; };
+  const hold = Array.from({ length: 40 }, (_, i) => [200, 200 + Math.min(100, i * 5), i * 16]), [, a] = go(hold), [, b] = go([...hold, [203, 298, 640], [206, 295, 648]]);
+  assert.ok(['x', 'y', 'p'].every((k) => Math.abs(a[k] - b[k]) < 1e-3), JSON.stringify([a, b])); assert.ok(Math.abs(a.y + 1) < 1e-6 && Math.abs(a.x) < 0.01);
+  const [, f] = go([[200, 230, 10], [200, 270, 20], [200, 320, 30]]); assert.ok(f.p > 0.7); assert.equal(go([[200, 260, 100], [201, 203, 300], [200, 202, 500]])[1], null);
+  const [, m] = go([[200, 500, 100], [200, 500, 300]]); assert.equal(m.p, 1);
+});
+
+import * as L from '../shared/ludo.js';
+import { Ludo } from '../server/games.js';
+test('Ludo: Brett, Rauskommen, Schlagen, Sterne, genaues Ziel, Partnerhilfe', () => {
+  for (let q = 0; q < 4; q++) { const seen = new Set(); let l = null; for (let s = 0; s <= 55; s++) { const c = L.cellXY(q, s, 0); seen.add(c.join()); if (l) assert.ok(Math.max(Math.abs(c[0] - l[0]), Math.abs(c[1] - l[1])) === 1, `Sprung bei ${q}/${s}`); l = c; } assert.equal(seen.size, 56); }
+  assert.equal(new Set(Array.from({ length: 52 }, (_, i) => L.ringXY(i).join())).size, 52);
+  const E = L.LUDO_MODES['einzeln-lang-stern'], O = L.LUDO_MODES['einzeln-lang-ohne'], D = L.LUDO_MODES['doppel-lang-stern'], H = [-1, -1, -1, -1];
+  assert.equal(L.options(E, L.newPos(4), 0, 5).length, 0); for (const r of [1, 6]) assert.equal(L.options(E, L.newPos(4), 0, r)[0].to, 0);
+  const a = [[10, -1, -1, -1], [2, -1, -1, -1], H, H]; assert.deepEqual(L.step(E, a, 0, 0, 0, 5).hit, [[1, 0]]); assert.equal(L.apply(a, L.step(E, a, 0, 0, 0, 5))[1][0], -1); // Feld 15
+  const st = [[17, -1, -1, -1], [8, -1, -1, -1], H, H]; assert.equal(L.ringOf(4, 1, 8), 21); assert.deepEqual(L.step(E, st, 0, 0, 0, 4).hit, []); assert.deepEqual(L.step(O, st, 0, 0, 0, 4).hit, [[1, 0]]);
+  assert.deepEqual(L.step(O, [[7, -1, -1, -1], [0, -1, -1, -1], H, H], 0, 0, 0, 6).hit, []); // eigenes Startfeld ist immer sicher
+  assert.equal(L.step(E, [[53, -1, -1, -1], H, H, H], 0, 0, 0, 4), null); assert.equal(L.step(E, [[53, -1, -1, -1], H, H, H], 0, 0, 0, 3).to, 56);
+  const d = [[5, -1, -1, -1], H, [52, 20, -1, -1], H]; assert.deepEqual(L.options(D, d, 0, 3).map((s) => [s.o, s.from]), [[0, 5], [2, 52]]); assert.deepEqual(L.options(D, d, 0, 1).map((s) => [s.o, s.from]), [[0, 5], [0, -1], [2, 52], [2, -1]]);
+  assert.deepEqual(L.step(D, [[20, -1, -1, -1], H, [-1, -1, -1, -1], H], 0, 0, 0, 6).hit, []); assert.deepEqual(L.step(D, [[24, -1, -1, -1], H, [2, -1, -1, -1], H], 0, 0, 0, 4).hit, []); // Partner wird nie geschlagen
+});
+test('Ludo: Extrawurf, dritte Sechs, fremde Eingaben, ganze Partien enden, Doppel mit Aussteiger', async () => {
+  const { ev, g } = mk(Ludo, { mode: 'einzeln-lang-stern', n: 2 }); const no = () => { clearTimeout(g.timer); g.busy = 0; };
+  no(); g.input(1, { k: 'roll' }); assert.equal(ev.length, 0); g.dice = () => 6; g.input(0, { k: 'roll' }); assert.equal(g.r, 6); no(); g.input(0, { k: 'roll' }); assert.equal(ev.length, 1);
+  g.input(0, { k: 'move', o: 1, i: 0 }); g.input(0, { k: 'move', o: 0, i: '__proto__' }); assert.equal(ev.length, 1); g.input(0, { k: 'move', o: 0, i: 2 }); assert.equal(g.turn, 0); assert.equal(g.r, 0); assert.deepEqual(g.pos[0].filter((s) => s === 0).length, 1);
+  no(); g.input(0, { k: 'roll' }); no(); g.input(0, { k: 'move', o: 0, i: g.opts[0].i }); no(); g.input(0, { k: 'roll' }); assert.ok(ev.at(-1).lost); assert.equal(g.turn, 1); g.pause(); g.resume(); g.stop();
+  const cnt = {}, long = {};
+  for (let k = 0; k < 160; k++) {
+    const mode = Object.keys(L.LUDO_MODES)[k % 8], team = L.LUDO_MODES[mode].team, n = team ? 4 : 2 + (k % 3), { res, g } = mk(Ludo, { mode, n, first: k }); let t = 0;
+    while (!g.over) { clearTimeout(g.timer); g.act(); assert.ok(++t < 3000); for (const p of g.pos) for (const s of p) assert.ok(s >= -1 && s <= 56); }
+    g.done(); assert.equal(res.length, 1); assert.equal(res[0].winners.length, team ? 2 : 1); if (team) assert.equal(res[0].winners[0] % 2, res[0].winners[1] % 2);
+    const key = mode.split('-').slice(0, 2).join('-'); (long[key] ||= []).push(t); if (!team && n === 4) cnt[res[0].winners[0]] = (cnt[res[0].winners[0]] || 0) + 1;
+  }
+  console.log('  Aktionen pro Partie', Object.fromEntries(Object.entries(long).map(([k, v]) => [k, Math.round(v.reduce((x, y) => x + y) / v.length)])));
+  const q = mk(Ludo, { mode: 'doppel-lang-stern', n: 4 }); q.g.forfeit(1); assert.equal(q.res.length, 0); q.g.turn = 1; assert.ok(q.g.auto()); q.g.forfeit(3); assert.deepEqual(q.res[0].winners, [0, 2]);
+const f = mk(Ludo, { mode: 'einzeln-lang-stern' }).g, c = Array(7).fill(0); f.stop(); for (let i = 0; i < 60000; i++) c[f.dice()]++; assert.ok(c.slice(1).every((v) => Math.abs(v - 10000) < 500) && !c[0], c.join());
 });

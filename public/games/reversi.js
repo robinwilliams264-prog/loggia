@@ -1,14 +1,20 @@
-import { moves, count } from '../shared/reversi.js';
+import { moves, count, flips } from '../shared/reversi.js';
 import { Stage, drawCap, fx, rr, lin, planks, grain, Sparks, COLORS } from '../ui.js';
 const S = 41, X0 = 16, Y0 = 16;
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.stage = new Stage(x.box, 360, 360); this.t = 0; this.sp = new Sparks(); this.anim = {}; this.apply(snap);
+    // Der Finger rastet auf das nächste erlaubte Feld ein, wenn es höchstens gut ein halbes Feld entfernt ist
+    const hit = (p) => { let b = -1, bd = S * 0.95; for (const i of this.can) { const d = Math.hypot(p.x - X0 - ((i % 8) + 0.5) * S, p.y - Y0 - (Math.floor(i / 8) + 0.5) * S); if (d < bd) { bd = d; b = i; } } return b; };
+    this.stage.ondown = (p) => { this.down = p.id; this.stage.onmove(p); };
+    this.stage.onmove = (p) => { if (this.down !== p.id || this.turn !== this.seat || this.sent) return; const i = hit(p); if (i !== this.hov) { this.hov = i; if (i >= 0) fx('tick', 0.5); } };
+    this.stage.oncancel = () => { this.down = null; this.hov = -1; };
     this.stage.onup = (p) => {
-      const cx = Math.floor((p.x - X0) / S), cy = Math.floor((p.y - Y0) / S), i = cy * 8 + cx;
-      if (this.turn !== this.seat || this.sent || cx < 0 || cx > 7 || cy < 0 || cy > 7) return;
-      if (!this.can.includes(i)) { this.status('Dort schließt du nichts ein. Tipp auf einen hellen Punkt.'); return; }
+      if (this.down !== p.id) return;
+      this.down = null; this.hov = -1; const i = hit(p);
+      if (this.turn !== this.seat || this.sent) return;
+      if (i < 0) { fx('oops', 0.13); this.status('Dort schließt du nichts ein. Tipp auf einen hellen Punkt.'); return; }
       this.sent = true; setTimeout(() => { this.sent = false; }, 1500); this.send({ k: 'put', i });
     };
   }
@@ -44,6 +50,9 @@ export default class {
       if (this.last === i) { c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y - up, 19, 0, 7); c.stroke(); }
     });
     if (this.turn === this.seat && !this.sent) for (const i of this.can) { c.fillStyle = `rgba(255,255,255,${0.4 + 0.2 * Math.sin(this.t * 4 + i)})`; c.beginPath(); c.arc(X0 + ((i % 8) + 0.5) * S, Y0 + (Math.floor(i / 8) + 0.5) * S, 6, 0, 7); c.fill(); }
+    if (this.hov >= 0 && this.turn === this.seat && !this.sent) { // Vorschau: das würde sich drehen
+      const at = (i) => [X0 + ((i % 8) + 0.5) * S, Y0 + (Math.floor(i / 8) + 0.5) * S]; c.globalAlpha = 0.75; drawCap(c, ...at(this.hov), 18, this.colors[this.seat], this.letters[this.seat]); c.globalAlpha = 1;
+      c.strokeStyle = COLORS[this.colors[this.seat]]; c.lineWidth = 3.5; for (const i of flips(this.board, this.seat, this.hov)) { c.beginPath(); c.arc(...at(i), 19, 0, 7); c.stroke(); } }
     this.sp.draw(c, dt);
   }
   destroy() { this.stage.destroy(); }

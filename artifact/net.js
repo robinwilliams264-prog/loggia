@@ -71,8 +71,9 @@ export function openSocket() {
   const announce = () => R?.presence({ id: uid, t0: bootAt, table: T && !T.solo ? pub() : null }).catch(() => {});
 
   // ---------- Tisch: Wirt ----------
-  const pub = () => ({ id: T.id, game: T.game, mode: T.mode, stake: T.stake, solo: T.solo, state: T.state, host: T.seats[0]?.uid, max: T.solo ? 1 : GAMES[T.game].max,
-    seats: T.seats.map((s) => ({ uid: s.uid, name: s.bot ? 'Übungsgegner' : player(s.uid).name, color: s.bot ? 'braun' : player(s.uid).color, ready: !!s.ready, bot: !!s.bot, gone: !!s.gone, online: !!s.bot || s.uid === uid || isOn(s.uid) })) });
+  const minOf = () => Math.max(GAMES[T.game].min, GAMES[T.game].modes[T.mode].min || 0);
+  const pub = () => ({ id: T.id, game: T.game, mode: T.mode, stake: T.stake, solo: T.solo, state: T.state, host: T.seats[0]?.uid, max: T.solo ? 1 : GAMES[T.game].max, min: minOf(),
+    seats: T.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : player(s.uid).name, color: s.bot ? 'braun' : player(s.uid).color, ready: !!s.ready, bot: !!s.bot, gone: !!s.gone, online: !!s.bot || s.uid === uid || isOn(s.uid) })) });
   const fresh = (p) => Date.now() - (beats.get(p.peer)?.at ?? Date.now()) < STALE;
   const beats = new Map();
   const beat = (ps) => { for (const p of ps) { const b = beats.get(p.peer), v = p.presence.hb; if (!b || b.v !== v) beats.set(p.peer, { v, at: Date.now() }); } };
@@ -92,7 +93,7 @@ export function openSocket() {
     if (!Number.isInteger(stake) || stake < 0 || stake > MAX_STAKE) throw `Einsatz geht von 0 bis ${euroText(MAX_STAKE)}`;
     if (!solo && !R) throw 'Online spielen geht nur angemeldet und mit Einladung. Üben klappt auch so.';
     const t = T = { id: rnd(), game, mode, stake, solo: !!solo, state: 'wait', round: 0, q: 0, seats: [{ uid, ready: false }], g: null, ch: null, ev: [], evn: 0, kicks: {} };
-    if (solo) { if (!GAMES[game].solo) t.seats.push({ uid: 'bot', bot: true }); start(); return; }
+    if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) t.seats.push({ uid: 'bot', bot: true, name: c > 1 && `Computer ${i}` }); start(); return; }
     try { t.ch = await R.join('t-' + t.id); } catch { if (T === t) T = null; throw 'Der Tisch ließ sich nicht aufmachen. Versuch es noch mal.'; }
     if (T !== t) { t.ch.leave(); return; }
     t.ch.presence({ id: uid, host: 1, q: 0, hb: Date.now() }).catch(() => {});
@@ -129,8 +130,10 @@ export function openSocket() {
       if (d.on && T.stake && b - T.stake < -MAX_DEBT) throw `Du bist schon mit ${euroText(-b)} im Minus. Erst abrechnen, dann weiterspielen.`;
       s.ready = !!d.on;
       if (T.seats.length === GAMES[T.game].max && T.seats.every((x) => x.ready)) start(); else pushRoom();
+    } else if (d.t === 'swap' && i === 0 && T.seats.length === 4) { T.seats.push(T.seats.splice(1, 1)[0]); T.seats.forEach((x) => { x.ready = false; }); pushRoom();
     } else if (d.t === 'start' && i === 0) {
-      if (T.seats.length < GAMES[T.game].min || !T.seats.every((x) => x.ready)) throw 'Es müssen erst alle bereit sein';
+      if (T.seats.length < minOf()) throw `Dafür braucht ihr ${minOf()} Spieler`;
+      if (!T.seats.every((x) => x.ready)) throw 'Es müssen erst alle bereit sein';
       start();
     }
   }
@@ -138,7 +141,7 @@ export function openSocket() {
     const t = T;
     t.state = 'play'; t.round++; t.mid = `${t.id}-${t.round}`; t.uids = t.seats.map((s) => s.uid); t.kicks = {}; t.ev = []; t.lastEnd = null;
     t.seats.forEach((s) => { s.ready = false; s.gone = false; s.grace = GRACE; s.off = 0; });
-    t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
+    t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), bots: t.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
       emit: (d) => (d.k === 'f' ? frame(t, d) : tell(null, { t: 'g', d })), finish: (r) => finish(t, r) });
     t.ch?.presence({ mid: t.mid, f: null, ev: null }).catch(() => {});
     pushRoom();
@@ -174,7 +177,7 @@ export function openSocket() {
     const winners = r.winners.map((i) => t.uids[i]), m = entry(t, winners), count = !t.solo && !r.cancelled && winners.length > 0;
     if (count) record(t.mid, m);
     if (T !== t) return;
-    t.lastEnd = { t: 'end', mid: count ? t.mid : null, rec: count ? m : null, game: t.game, solo: t.solo, stake: t.stake, uids: t.uids, winners, scores: r.scores, reason: r.reason, cancelled: !!r.cancelled, deltas: count ? m.deltas : {} };
+    t.lastEnd = { t: 'end', mid: count ? t.mid : null, rec: count ? m : null, game: t.game, solo: t.solo, stake: t.stake, uids: t.uids, winners, winSeats: r.winners, scores: r.scores, reason: r.reason, cancelled: !!r.cancelled, deltas: count ? m.deltas : {} };
     tell(null, t.lastEnd);
     if (t.solo) { T = null; out({ t: 'room', room: null }); return; }
     const hostGone = t.seats[0].gone;

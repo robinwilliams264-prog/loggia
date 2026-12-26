@@ -49,9 +49,10 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   const toAll = (m) => { const s = JSON.stringify(m); for (const ws of online.values()) raw(ws, s); };
 
   const roomOf = (uid) => [...rooms.values()].find((r) => r.seats.some((s) => s.uid === uid));
+  const minOf = (r) => Math.max(GAMES[r.game].min, GAMES[r.game].modes[r.mode].min || 0);
   const pub = (r) => ({
-    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, max: r.solo ? 1 : GAMES[r.game].max,
-    seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
+    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
+    seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
   });
   const lobby = () => ({
     t: 'lobby',
@@ -73,7 +74,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     if (!Number.isInteger(stake) || stake < 0 || stake > maxStake) throw `Einsatz geht von 0 bis ${euro(maxStake)}`;
     const r = { id: id(4), game, mode, stake, solo, state: 'wait', round: 0, seats: [{ uid, ready: false }], g: null };
     rooms.set(r.id, r);
-    if (solo) { if (!GAMES[game].solo) r.seats.push({ uid: 'bot', bot: true, ready: true }); start(r); } else pushRoom(r);
+    if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) r.seats.push({ uid: 'bot', bot: true, ready: true, name: c > 1 && `Computer ${i}` }); start(r); } else pushRoom(r);
   }
   function joinRoom(uid, rid) {
     const r = rooms.get(rid), cur = roomOf(uid);
@@ -112,8 +113,15 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
   function hostStart(uid) {
     const r = roomOf(uid);
     if (!r || r.state !== 'wait' || r.seats[0].uid !== uid) return;
-    if (r.seats.length < GAMES[r.game].min || !r.seats.every((s) => s.ready)) throw 'Es müssen erst alle bereit sein';
+    if (r.seats.length < minOf(r)) throw `Dafür braucht ihr ${minOf(r)} Spieler`;
+    if (!r.seats.every((s) => s.ready)) throw 'Es müssen erst alle bereit sein';
     start(r);
+  }
+  function swap(uid) { // Doppel: der Wirt wechselt der Reihe nach den Partner
+    const r = roomOf(uid);
+    if (!r || r.state !== 'wait' || r.seats[0].uid !== uid || r.seats.length !== 4) return;
+    r.seats.push(r.seats.splice(1, 1)[0]); r.seats.forEach((s) => { s.ready = false; });
+    pushRoom(r);
   }
   function start(r) {
     r.state = 'play';
@@ -121,7 +129,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     r.seats.forEach((s) => { s.grace = graceMs; s.ready = false; s.gone = false; });
     const bot = r.seats.findIndex((s) => s.bot);
     r.g = new GAMES[r.game]({
-      mode: r.mode, n: r.seats.length, bot, first: r.round++ + (r.first ??= Math.floor(Math.random() * 2)),
+      mode: r.mode, n: r.seats.length, bot, bots: r.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: r.round++ + (r.first ??= Math.floor(Math.random() * 2)),
       emit: (d, volatile) => {
         const s = JSON.stringify({ t: 'g', d });
         for (const x of r.seats) {
@@ -151,7 +159,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
       for (const u of r.uids) { users[u].played++; if (!draw && winners.includes(u)) { users[u].won++; (users[u].g ||= {})[r.game] = (users[u].g[r.game] || 0) + 1; } }
       db.save();
     }
-    const msg = { t: 'end', game: r.game, solo: r.solo, stake: r.stake, uids: r.uids, winners, scores: res.scores, reason: res.reason, cancelled: !!res.cancelled, deltas };
+    const msg = { t: 'end', game: r.game, solo: r.solo, stake: r.stake, uids: r.uids, winners, winSeats: res.winners, scores: res.scores, reason: res.reason, cancelled: !!res.cancelled, deltas };
     for (const s of r.seats) if (!s.bot && !s.gone) toUser(s.uid, msg);
     r.seats = r.seats.filter((s) => s.bot || (!s.gone && online.has(s.uid)));
     if (r.solo || !r.seats.length) {
@@ -243,6 +251,7 @@ export function createApp({ file, code, maxStake = 2000, maxDebt = 5000, graceMs
     leave(ws) { leaveRoom(ws.uid); },
     ready(ws, m) { setReady(ws.uid, m.on); },
     start(ws) { hostStart(ws.uid); },
+    swap(ws) { swap(ws.uid); },
     in(ws, m) {
       const r = roomOf(ws.uid);
       if (!r || r.state !== 'play' || !m.d || typeof m.d !== 'object') return;

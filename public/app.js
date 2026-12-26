@@ -1,9 +1,9 @@
 import { h, cap, capSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
-import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
+import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
 import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
-const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher };
+const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo };
 const EMOTES = ['Stark!', 'Uff.', 'Glück!', 'Zitterst du?', 'Revanche!', 'Prost!'];
 const app = document.getElementById('app'), netEl = document.getElementById('net');
 const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
@@ -184,17 +184,19 @@ function sheet(game) {
 
 // ---------- Tisch ----------
 function roomView() {
-  const r = S.room, m = META[r.game], me = r.seats.find((s) => s.uid === S.me), all = r.seats.length > 1 && r.seats.every((s) => s.ready), host = r.host === S.me;
+  const r = S.room, m = META[r.game], me = r.seats.find((s) => s.uid === S.me), team = m.modes[r.mode].team, all = r.seats.length >= r.min && r.seats.every((s) => s.ready), host = r.host === S.me;
   const empty = Math.max(0, r.max - r.seats.length);
   return h('main', { class: 'room', style: `--c:${m.bg};--f:${m.fg}` },
     h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}. ${m.modes[r.mode].info}`)),
     h('div', { class: 'rbody' },
-      r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. Wer gewinnt, bekommt alles.`))),
-      h('ul', { class: 'list seats' }, r.seats.map((s) => h('li', {}, face(s, 44), h('b', { class: 'grow' }, s.name + (s.uid === S.me ? ' (du)' : '')), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
+      r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. ${team ? 'Das Gewinnerteam teilt sich alles.' : 'Wer gewinnt, bekommt alles.'}`))),
+      h('ul', { class: 'list seats' }, r.seats.map((s, i) => h('li', {}, face(s, 44), h('b', { class: 'grow' }, s.name + (s.uid === S.me ? ' (du)' : ''), team && h('small', { class: 'tm' }, `Team ${i % 2 ? 2 : 1}`)), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
         Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
       empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
       h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { fx('tap'); send({ t: 'ready', on: !me?.ready }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
+      team && host && !empty && h('button', { class: 'sec', onclick: () => { fx('tap'); send({ t: 'swap' }); } }, 'Teams tauschen'),
+      r.min > 2 && empty > 0 && h('p', { class: 'mut mid' }, `Für dieses Spiel braucht ihr ${r.min} Leute.`),
       r.max > 2 && host && h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, 'Losspielen'),
       r.max > 2 && !host && all && h('p', { class: 'mut mid' }, `${r.seats[0].name} startet die Runde.`)));
 }
@@ -250,8 +252,8 @@ function showResult(m) {
   const pay = h('div', { class: 'payslot' }), names = m.winners.map((u) => user(u).name).join(' und ');
   const el = h('div', { class: 'result ' + (won && !draw ? 'won' : '') }, won && !draw && !m.cancelled ? h('div', { class: 'rain', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, k) => h('i', { style: `left:${(k * 61) % 100}%;animation-delay:${(k % 8) * 0.13}s`, svg: capSVG(Object.keys(COLORS)[k % 8], '', 22 + (k % 3) * 9) }))) : null,
     h('div', { class: 'rbox' }, m.stake && !m.cancelled && cents ? h('div', { class: 'bigcap', svg: capSVG(cents > 0 ? 'gelb' : '#6b5f80', euro(cents, true).replace(' ', '').replace(',00', ''), 150) }) : null,
-      h('h1', {}, title), h('p', {}, m.cancelled ? 'Niemand zahlt etwas.' : solo && !bot ? `${m.scores[i]} ${m.game === 'golf' ? 'Schläge' : 'Punkte'}` : draw ? 'Jeder behält seinen Einsatz.' : m.reason === 'aufgegeben' && won ? 'Die Gegenseite hat aufgegeben.' : `${bot ? (won ? 'Du' : 'Der Übungsgegner') : won && m.winners.length === 1 ? 'Du' : names}: ${m.reason}.`),
-      m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', {}, h('span', {}, u === 'bot' ? 'Übungsgegner' : user(u).name), h('b', {}, m.scores[k])))),
+      h('h1', {}, title), h('p', {}, m.cancelled ? 'Niemand zahlt etwas.' : solo && !bot ? `${m.scores[i]} ${m.game === 'golf' ? 'Schläge' : 'Punkte'}` : draw ? 'Jeder behält seinen Einsatz.' : m.reason === 'aufgegeben' && won ? 'Die Gegenseite hat aufgegeben.' : `${bot ? (won ? (m.winners.length > 1 ? 'Dein Team' : 'Du') : m.winners.length > 1 ? 'Das andere Team' : m.uids.length > 2 ? `Computer ${m.winSeats?.[0] ?? ''}`.trim() : 'Der Übungsgegner') : won && m.winners.length === 1 ? 'Du' : names}: ${m.reason}.`),
+      m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', {}, h('span', {}, u === 'bot' ? (m.uids.length > 2 ? `Computer ${k}` : 'Übungsgegner') : user(u).name), h('b', {}, m.scores[k])))),
       pay,
       h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
       h('button', { class: 'sec', onclick: () => { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); } }, 'Zurück zur Loggia')));
@@ -300,7 +302,7 @@ function profil() {
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
   return h('div', {}, h('div', { class: 'who1' }, face(me, 84), h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
     h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, paypal: pp.value }); } }, colorPick(color, (c) => { color = c; }), h('label', { class: 'field' }, h('span', {}, 'PayPal.Me-Name'), pp, h('small', {}, 'Name oder ganzer Link. Alle in der Runde sehen ihn.')), h('button', { class: 'pri' }, 'Speichern')),
-    sw('sound', 'Ton'), sw('buzz', 'Vibration', 'iPhones unterstützen das im Browser nicht'),
+    sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && h('p', { class: 'mut' }, `Einladungscode: ${S.code}`), !ARTIFACT && h('button', { class: 'link', onclick: () => { delete mem.token; send({ t: 'logout', token: S.token }); setTimeout(() => location.reload(), 150); } }, 'Abmelden'));
 }
 

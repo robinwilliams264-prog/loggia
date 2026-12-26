@@ -1,6 +1,6 @@
 import { KW, KH, GOAL_W, DR, BR, MAX_V, DT, FORMS, newShot, stepShot } from '../shared/kicker.js';
-import { Stage, COLORS, drawCap, fx, rr, h, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
-const PX = 12, PY = 48, PULL = 120;
+import { Pull, Stage, COLORS, drawCap, fx, rr, h, orb, lin, tint, planks, grain, Sparks } from '../ui.js';
+const PX = 12, PY = 48, PULL = 140;
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
@@ -13,19 +13,24 @@ export default class {
       if (this.pick || !this.mine()) return;
       const [x0, y0] = this.pt(e); let b = null;
       for (let i = this.seat * 5; i < this.seat * 5 + 5; i++) { const d = Math.hypot(this.view[i][0] - x0, this.view[i][1] - y0); if (d < 42 && (!b || d < b.d)) b = { d, i }; }
-      if (b) { this.pick = { id: e.id, i: b.i, x0, y0, dx: 0, dy: 0 }; fx('tap'); }
+      // Antippen wählt aus. Danach darf man überall ziehen: so verdeckt der Finger nichts und am Rand reicht der Platz.
+      const i = b ? b.i : this.sel; if (i == null) return;
+      this.sel = i; this.pick = { id: e.id, i, pull: new Pull({ ...e, x: x0, y: y0 }, PULL, 1.2) }; fx('tap');
     };
-    this.stage.onmove = (e) => { const q = this.pick; if (!q || q.id !== e.id) return; const [a, b] = this.pt(e); q.dx = q.x0 - a; q.dy = q.y0 - b; };
-    this.stage.onup = (e) => { const q = this.pick; if (!q || q.id !== e.id) return; const v = this.aim(); this.pick = null; if (v && this.mine()) { this.sent = true; setTimeout(() => { this.sent = false; }, 1500); this.send({ k: 'shot', i: q.i, ...v }); } };
+    this.stage.onmove = (e) => { const q = this.pick; if (!q || q.id !== e.id) return; const [x, y] = this.pt(e); q.pull.move({ ...e, x, y }); };
+    this.stage.onup = (e) => { const q = this.pick; if (!q || q.id !== e.id) return; q.pull.end(e); const v = this.aim(); this.pick = null; if (v && this.mine()) this.shoot(q.i, v); };
     this.stage.oncancel = () => { this.pick = null; };
     this.menu();
   }
-  mine() { return this.turn === this.seat && !this.sim && !this.queue.length && !this.sent; }
+  mine() { return this.turn === this.seat && !this.sim && !this.queue.length; }
   aim() {
-    const q = this.pick, l = Math.hypot(q.dx, q.dy);
-    if (l < 12) return null; // zurück zum Korken: abbrechen
-    const v = Math.min(1, l / PULL) * MAX_V;
-    return { vx: Math.trunc(q.dx / l * v), vy: Math.trunc(q.dy / l * v) };
+    const v = this.pick.pull.v; // null: zurück zum Korken, abbrechen
+    return v && { vx: Math.trunc(v.x * v.p * MAX_V), vy: Math.trunc(v.y * v.p * MAX_V) };
+  }
+  shoot(i, v) { // sofort losschnipsen, der Server bestätigt gleich
+    const d = { k: 'shot', p: this.seat, i, ...v, from: this.view, opt: { pass: this.passes > 0, hold: this.ball2 }, guess: true };
+    this.send({ k: 'shot', i, ...v }); this.queue.push(d); this.next();
+    clearTimeout(this.gt); this.gt = setTimeout(() => { if (this.cur?.guess) { this.sim = null; this.cur = null; this.hold = 0; this.view = this.pos; this.next(); } }, 5000);
   }
   menu() {
     const tab = (w, t) => h('button', { 'aria-pressed': String(this.fw === w), onclick: () => { this.fw = w; fx('tap'); this.menu(); } }, t);
@@ -33,7 +38,7 @@ export default class {
       h('div', { class: 'chipsel' }, Object.entries(FORMS).map(([k, f]) => h('button', { 'aria-pressed': String(this.forms[this.seat][this.fw] === k), onclick: () => { fx('tap'); this.send({ k: 'form', w: this.fw, f: k }); } }, f.label)))));
   }
   apply(d) {
-    this.pos = d.pos; this.view = d.pos; this.turn = d.turn; this.ball2 = d.hold; this.passes = d.passes; this.setScores(d.score); this.setTurn(d.turn); this.setTimer(d.deadline);
+    this.sel = null; this.pos = d.pos; this.view = d.pos; this.turn = d.turn; this.ball2 = d.hold; this.passes = d.passes; this.setScores(d.score); this.setTurn(d.turn); this.setTimer(d.deadline);
     const me = d.turn === this.seat, left = d.passes === 1 ? '1 Pass' : `${d.passes} Pässe`;
     let t = d.turn < 0 ? '' : d.hold ? (me ? `Angespielt! Du bist noch mal dran${d.passes ? ` (noch ${left})` : ', jetzt schießen'}` : `${this.names[d.turn]} hat gepasst`) : me ? `Du bist dran: zurückziehen, loslassen${d.passes ? ` (${left})` : ''}` : `${this.names[d.turn]} ist dran`;
     if (t && d.left <= 0) t = 'Golden Goal! ' + t; else if (t && d.left <= 4) t += `, noch ${d.left} Züge`;
@@ -42,14 +47,16 @@ export default class {
   on(d) {
     if (d.k === 'form') { this.forms = d.forms; if (d.pos && !this.sim) { this.pos = this.view = d.pos; } this.menu(); return; }
     if (d.k !== 'shot' && d.k !== 'skip') return;
-    this.sent = false; this.pick = null; this.queue.push(d); if (!this.sim) this.next();
+    if (d.k === 'shot' && this.cur?.guess && d.p === this.seat && d.i === this.cur.i && d.vx === this.cur.vx && d.vy === this.cur.vy) { this.cur = d; return; }
+    if (this.cur?.guess) { this.sim = null; this.cur = null; this.hold = 0; } // der Server hat anders entschieden
+    this.pick = null; this.queue.push(d); if (!this.sim) this.next();
   }
   next() {
     const d = this.queue.shift(); if (!d) return;
     if (d.k === 'skip') { this.apply(d); fx('oops', 0.4); this.next(); return; }
     if (this.fresh) { this.fresh = false; this.menu(); }
-    this.cur = d; this.sim = newShot(d.from, d.i, d.vx, d.vy, d.opt); this.ball2 = null; this.glued = false; this.acc = 0; this.hold = 0; this.setTimer(0); this.status('');
-    fx(Math.hypot(d.vx, d.vy) > MAX_V * 0.8 ? 'power' : 'shot');
+    this.sel = null; this.cur = d; this.sim = newShot(d.from, d.i, d.vx, d.vy, d.opt); this.ball2 = null; this.glued = false; this.acc = 0; this.hold = 0; this.setTimer(0); this.status('');
+    const f = Math.hypot(d.vx, d.vy) / MAX_V; fx(f > 0.85 ? 'power' : 'shot', f);
   }
   run(dt) {
     if (!this.sim) return;
@@ -57,13 +64,13 @@ export default class {
     const s = this.sim; this.acc += dt * (this.queue.length ? 3 : 1); // Rückstand zügig aufholen
     while (this.acc >= DT && !s.over) {
       this.acc -= DT; stepShot(s);
-      if (s.hit > 40) { fx('clack', Math.min(1, s.hit / 700)); this.sp.add(s.hx, s.hy, s.hit > 350 ? 8 : 3, ['#fff', '#ffe2a0'], 90, { r: 2, life: 0.35, g: 0 }); if (s.hit > 600) this.shake = 0.12; }
-      if (s.wall > 60) fx('clack', 0.25);
+      if (s.hit > 25) { fx('clack', s.hit / 800); this.sp.add(s.hx, s.hy, s.hit > 350 ? 8 : 3, ['#fff', '#ffe2a0'], 90, { r: 2, life: 0.35, g: 0 }); if (s.hit > 600) this.shake = 0.12; }
+      if (s.wall > 30) fx('wall', s.wall / 700);
     }
     this.view = s.o.map((a) => [a.x, a.y]);
     if (s.stuck && !this.glued) { this.glued = true; const q = s.o[s.stuck.d]; fx('sink'); this.sp.add(q.x, q.y, 20, ['#ff9ccb', '#fff', '#ffd23f'], 110, { g: 0 }); this.txt = { t: 0, s: 'Pass!' }; }
     const b = s.o[10]; this.roll += Math.hypot(b.vx, b.vy) * dt / BR;
-    if (!s.over) return;
+    if (!s.over || this.cur.guess) return;
     if (s.goal < 0) { this.finishShot(); return; }
     const g = this.cur.goal, me = g === this.seat;
     this.hold = 1.3; this.flash = 1.3; this.flashTxt = me ? 'Tor!' : 'Gegentor'; this.shake = 0.3; fx(me ? 'goal' : 'oops'); this.setScores(this.cur.score);
@@ -84,9 +91,10 @@ export default class {
     view.forEach(([x, y], i) => {
       const r = i < 10 ? DR : BR; c.fillStyle = 'rgba(0,20,10,.38)'; c.beginPath(); c.arc(x + g * 2, y + g * 5, r, 0, 7); c.fill();
       if (i >= 10) { up(x, y, () => this.ball(c, i)); return; }
-      const p = i < 5 ? 0 : 1, sel = this.pick?.i === i;
+      const p = i < 5 ? 0 : 1, sel = (this.pick ? this.pick.i : act ? this.sel : null) === i, k = sel && v ? 7 * Math.hypot(v.vx, v.vy) / MAX_V / Math.hypot(v.vx, v.vy) : 0; // gespannt: Korken weicht zurück
       if (act && p === this.seat && !this.pick) { c.strokeStyle = `rgba(255,255,255,${0.45 + 0.3 * Math.sin(this.t * 5)})`; c.lineWidth = 3; c.beginPath(); c.arc(x, y, r + 4, 0, 7); c.stroke(); }
-      up(x, y, () => drawCap(c, 0, sel ? -2 : 0, r + (sel ? 2 : 0), this.colors[p], this.names[p]?.[0]?.toUpperCase() || ''));
+      if (sel && !this.pick) { c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.beginPath(); c.arc(x, y, r + 7, 0, 7); c.stroke(); }
+      up(x - (k ? v.vx * k : 0), y - (k ? v.vy * k : 0), () => drawCap(c, 0, sel ? -2 : 0, r + (sel ? 2 : 0), this.colors[p], this.names[p]?.[0]?.toUpperCase() || ''));
     });
     if (v) { // Kraftring um den gewählten Korken
       const [x, y] = this.view[this.pick.i], k = Math.hypot(v.vx, v.vy) / MAX_V, w = Math.atan2(v.vy, v.vx);
@@ -135,5 +143,5 @@ export default class {
     c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = 16 * k; c.shadowOffsetY = 5 * k; c.strokeStyle = '#5c3416'; c.lineWidth = 4; for (const y of [-2, KH + 2]) { c.beginPath(); c.moveTo(-4, y); c.lineTo(L, y); c.moveTo(L + GOAL_W, y); c.lineTo(KW + 4, y); c.stroke(); } for (const x of [-2, KW + 2]) { c.beginPath(); c.moveTo(x, -4); c.lineTo(x, KH + 4); c.stroke(); } c.restore();
     for (const [x, y] of [[L, 0], [L + GOAL_W, 0], [L, KH], [L + GOAL_W, KH]]) orb(c, x, y, 5, '#f4f6fa');
   }
-  destroy() { this.stage.destroy?.(); }
+  destroy() { clearTimeout(this.gt); this.stage.destroy(); }
 }

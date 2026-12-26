@@ -1,13 +1,15 @@
 import { CUPS, RAMPE_MODES, land, THROW_MS, bonuses, ROUND } from '../shared/rampe.js';
-import { Stage, COLORS, fx, swipe, rr, orb, lin, grain, Sparks } from '../ui.js';
+import { Stage, COLORS, fx, swipe, flick, rr, orb, lin, grain, Sparks } from '../ui.js';
 const B = (x, y) => [180 + x * 1.45, 356 - y * 1.12]; // Brett auf Bildschirm
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.n = RAMPE_MODES[x.mode].balls; this.stage = new Stage(x.box, 360, 580); this.p = snap.p; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null;
     this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
-      this.wait = true; clearTimeout(this.wt); this.wt = setTimeout(() => { this.wait = false; }, 2500);
-      this.send({ k: 'roll', a: Math.round(Math.max(-1, Math.min(1, slope * 1.65)) * 1000), p: Math.round(1000 * Math.max(0, Math.min(1, 0.12 + speed / 2500))) }); } });
+      const p = Math.round(1000 * flick(speed)), y = -10 + p * 0.3, x = slope * (520 - B(0, y)[1]) / 1.45; // landet genau in Wischrichtung
+      const d = { a: Math.round(Math.max(-1, Math.min(1, x / (60 + y * 0.5))) * 1000), p }, me = this.p[this.seat], bon = bonuses(this.seed, me.mi, me.pts.length);
+      this.send({ k: 'roll', ...d }); this.anim = { t: 0, l: land(d, bon), bon, d: null }; fx('roll'); // sofort losrollen
+      clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 5000); } });
     this.setTimer(snap.ends); this.show(); this.status('Nach vorn wischen: Tempo ist Weite. ×2 und ×3 mitnehmen!');
   }
   show() { this.setScores(this.p.map((q) => q.total)); }
@@ -15,13 +17,13 @@ export default class {
     if (d.k === 'out') { this.p[d.p].out = true; return; }
     if (d.k !== 'roll') return;
     if (d.p !== this.seat) { this.p[d.p] = d.s; this.show(); if (d.d.pts >= 50) this.note(`${this.names[d.p]}: ${d.d.pts} Punkte!`); return; }
-    this.wait = false; this.anim = { t: 0, l: land(d.d, d.d.bon), d }; fx('roll');
+    if (this.anim) this.anim.d = d; else this.anim = { t: 0, l: land(d.d, d.d.bon), bon: d.d.bon, d };
   }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     this.stage.layer('rampe', (q) => this.board(q));
     for (let i = 0; i < 13; i++) { const on = Math.floor(this.t * 3 + i) % 3; if (on) { const g = c.createRadialGradient(30 + i * 25, 30, 1, 30 + i * 25, 30, 15); g.addColorStop(0, 'rgba(255,217,119,.75)'); g.addColorStop(1, 'rgba(255,217,119,0)'); c.fillStyle = g; c.fillRect(14 + i * 25, 14, 32, 32); } orb(c, 30 + i * 25, 30, 6, on ? '#ffc94d' : '#b98a4a'); }
-    const now = this.p[this.seat], bon = an ? an.d.d.bon : now.pts.length < this.n ? bonuses(this.seed, now.mi, now.pts.length) : [];
+    const now = this.p[this.seat], bon = an ? an.bon : now.pts.length < this.n ? bonuses(this.seed, now.mi, now.pts.length) : [];
     for (const { cup, f } of bon) {
       const q = CUPS[cup], [x, y] = B(q.x, q.y), z = 1 + 0.07 * Math.sin(this.t * 6), col = f === 3 ? '#ff5a8a' : '#ffd23f';
       c.save(); c.shadowColor = col; c.shadowBlur = 24; c.strokeStyle = col; c.lineWidth = 7; c.beginPath(); c.ellipse(x, y, q.r * 1.45 * z, q.r * 1.12 * z, 0, 0, 7); c.stroke(); c.restore();
@@ -30,17 +32,19 @@ export default class {
     const ball = (x, y, r, sh) => { c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + sh, r, r * 0.6, 0, 0, 7); c.fill(); orb(c, x, y, r, COLORS[this.colors[this.seat]]); };
     const me = this.p[this.seat], done = me.pts.length + (an ? 1 : 0);
     if (an) {
-      an.t += dt * 1000; const { l, d } = an, k = an.t / THROW_MS, [lx, ly] = B(l.x, Math.max(-8, l.y)), midx = 180 + (lx - 180) * 0.35;
+      an.t += dt * 1000; if (!an.d) an.t = Math.min(an.t, THROW_MS * 0.715); // auf den Server warten
+      const { l, d } = an, k = an.t / THROW_MS, [lx, ly] = B(l.x, Math.max(-8, l.y)), midx = 180 + (lx - 180) * 0.35;
       if (k < 0.35) { const u = k / 0.35; ball(180 + (midx - 180) * u, 520 - 136 * u, 17 - 4 * u, 6); }
       else if (k < 0.72) { const u = (k - 0.35) / 0.37, a = Math.sin(u * Math.PI) * 60; ball(midx + (lx - midx) * u, 384 + (ly - 384) * u - a, 13 - u, 6 + a * 0.8); }
       else {
-        if (!an.hit) { an.hit = true; fx(l.cup >= 0 && l.cup < 5 ? 'sink' : 'clack'); this.sp.add(lx, ly, d.d.pts >= 50 ? 40 : 8, l.f > 1 ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal'); this.pop = { t: 0, x: lx, y: ly, s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `Kugel ${d.s.pts.length + 1} von ${this.n}`); }
+        if (!an.hit) { an.hit = true; fx(l.cup >= 0 && l.cup < 5 ? 'sink' : 'wall'); this.sp.add(lx, ly, d.d.pts >= 50 ? 40 : 8, l.f > 1 ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal'); this.pop = { t: 0, x: lx, y: ly, s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `Kugel ${d.s.pts.length + 1} von ${this.n}`); }
         const u = (k - 0.72) / 0.28; if (l.cup >= 0 && l.cup < 5) { if (u < 0.6) ball(lx, ly, 12 * (1 - u / 0.6), 2); } else ball(lx + (180 - lx) * u * 0.5, ly + (366 - ly) * u, 12, 3);
       }
       if (k >= 1) this.anim = null;
     } else if (!me.done) ball(180, 520, 17, 7);
     if (!an && !this.wait && !me.done && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = 478 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
-    this.sw.draw(c);
+    if (an && !an.lip && an.t > THROW_MS * 0.35) { an.lip = true; fx('clack', 0.4); } // Kante der Schanze
+    this.sw.draw(c); this.sw.meter(c, 338, 400, 140);
     const shown = this.anim && !this.anim.hit ? done - 1 : this.p[this.seat].pts.length;
     const rnd = Math.min(Math.ceil(this.n / ROUND) - 1, Math.floor(Math.min(shown, this.n - 1) / ROUND));
     for (let i = 0; i < ROUND; i++) { c.fillStyle = i < shown - rnd * ROUND ? 'rgba(255,255,255,.2)' : COLORS[this.colors[this.seat]]; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(17, 566 - i * 15, 5.5, 0, 7); c.fill(); c.stroke(); }
