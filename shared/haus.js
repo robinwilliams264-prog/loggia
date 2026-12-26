@@ -1,26 +1,25 @@
-// Häuserhai: Straßen kaufen, Farben sammeln, bauen, tauschen. Regeln nach Platos "Bankroll".
+// Highmobilien: Straßen kaufen, Farben sammeln, bauen, tauschen. Regeln nach Platos "Bankroll".
 export const SALARY = 200, BAIL = 150, FLOOR = -500, BONUS = 100, PUBLIC_RENT = 50, JAIL_AT = 7, SWAP_AT = 14, CARD_AT = 21, N = 28, START_CASH = 1000;
 export const HOP = 170, DIE_MS = 900;
 export const HAUS_MODES = {};
 for (const g of [3000, 5000, 7000]) for (const r of [30, 50, 0]) HAUS_MODES[`${g}-${r || 'offen'}`] = { goal: g, rounds: r, label: `${g / 1000}.000 $, ${r ? r + ' Runden' : 'ohne Rundenlimit'}`, info: `Wer zuerst ${g / 1000}.000 $ Vermögen hat, gewinnt.${r ? ` Nach ${r} Runden zählt, wer am meisten hat.` : ''}` };
 export const HAUS_GROUPS = [['Ziel', { 3000: '3.000 $', 5000: '5.000 $', 7000: '7.000 $' }], ['Runden', { 30: '30', 50: '50', offen: 'ohne Limit' }]];
-export const GROUP_COLORS = ['#9a5b34', '#3fb3d8', '#e0559a', '#ee8432', '#d93a35', '#3f9a4b', '#4750c9'];
-const G = [[['Lissabon', 100], ['Porto', 100], ['Madrid', 120]], [['Athen', 140], ['Istanbul', 140], ['Kairo', 160]], [['Rom', 180], ['Venedig', 180], ['Mailand', 200]], [['Berlin', 220], ['Hamburg', 220], ['Wien', 240]], [['Rio', 260], ['Mexiko', 260], ['Toronto', 280]], [['Paris', 300], ['London', 300], ['Zürich', 320]], [['Tokio', 360], ['New York', 400]]];
-const cities = G.flatMap((l, g) => l.map(([name, price]) => ({ t: 'stadt', name, price, g, house: Math.round(price / 20) * 10 })));
-const pub = [['Bahnhof', 'zug'], ['Hafen', 'schiff'], ['Kraftwerk', 'strom'], ['Flughafen', 'flug']];
-export const BOARD = [];
-for (let i = 0, k = 0; i < N; i++) {
-  const s = Math.floor(i / 7), o = i % 7;
-  BOARD.push(o === 0 ? [{ t: 'start', name: 'Start' }, { t: 'knast', name: 'Gefängnis' }, { t: 'tausch', name: 'Tausch' }, { t: 'karte', name: 'Ereignis' }][s] : o === 4 ? { t: 'amt', name: pub[s][0], icon: pub[s][1], price: 200, g: 7 } : cities[k++]);
-}
+// Aufbau wie bei Monopoly: Start unten rechts, im Uhrzeigersinn, je Seite zwei ganze Farben mit einem Stadtwerk dazwischen, nach und nach teurer.
+// Städte und Ecken nach Platos Bankroll: Start, Gefängnis, Tausch, Ereignis.
+export const GROUP_COLORS = ['#8a5a36', '#86cdec', '#d9489a', '#f08a2c', '#d93a35', '#f2c832', '#2f9a4b', '#2f4fc4'];
+const G = [[['Delhi', 60], ['Rio', 60]], [['Bangkok', 100], ['Kairo', 100], ['Madrid', 120]], [['Mexiko', 140], ['Istanbul', 140], ['Athen', 160]], [['Rom', 180], ['Berlin', 200]], [['Moskau', 220], ['Seoul', 220], ['Sydney', 240]], [['Dubai', 260], ['Singapur', 280]], [['Paris', 300], ['London', 300], ['Zürich', 320]], [['Tokio', 350], ['New York', 400]]];
+export const PUB = 8; // Gruppe der Stadtwerke
+const pub = [['Bahnhof', 'zug'], ['Hafen', 'schiff'], ['Kraftwerk', 'strom'], ['Flughafen', 'flug']], corner = [{ t: 'start', name: 'Start' }, { t: 'knast', name: 'Gefängnis' }, { t: 'tausch', name: 'Tausch' }, { t: 'karte', name: 'Ereignis' }];
+const street = (g, s) => G[g].map(([name, price]) => ({ t: 'stadt', name, price, g, house: 50 * (s + 1) }));
+export const BOARD = [0, 1, 2, 3].flatMap((s) => [corner[s], ...street(2 * s, s), { t: 'amt', name: pub[s][0], icon: pub[s][1], price: 200, g: PUB }, ...street(2 * s + 1, s)]);
 export const groupOf = (g) => BOARD.map((f, i) => (f.g === g ? i : -1)).filter((i) => i >= 0);
-const GROUPS = Array.from({ length: 8 }, (_, g) => groupOf(g));
+const GROUPS = Array.from({ length: 9 }, (_, g) => groupOf(g));
 export const usd = (n) => (n < 0 ? '−' : '') + Math.abs(n).toString().replace(/\B(?=(\d{3})+$)/g, '.') + ' $';
 
 export const hasSet = (S, i) => { const f = BOARD[i], o = S.own[i]; return f.t === 'stadt' && o >= 0 && GROUPS[f.g].every((k) => S.own[k] === o); };
 const FACT = [0.2, 1, 1.8, 2.6]; // Miete im Verhältnis zum Preis, ohne bis drei Häuser
 export function rentAt(i, houses, set, publics = 1) { const f = BOARD[i]; return f.t === 'amt' ? PUBLIC_RENT * publics : Math.round((f.price * FACT[houses] * (set && !houses ? 2 : 1)) / 10) * 10; }
-export const rent = (S, i) => rentAt(i, S.h[i], hasSet(S, i), GROUPS[7].filter((k) => S.own[k] === S.own[i]).length);
+export const rent = (S, i) => rentAt(i, S.h[i], hasSet(S, i), GROUPS[PUB].filter((k) => S.own[k] === S.own[i]).length);
 export const worth = (i, h) => BOARD[i].price + h * (BOARD[i].house || 0);
 export const net = (S, p) => S.cash[p] + S.own.reduce((a, o, i) => a + (o === p ? worth(i, S.h[i]) : 0), 0);
 export const canBuild = (S, p, i) => BOARD[i]?.t === 'stadt' && S.own[i] === p && hasSet(S, i) && S.h[i] < 3 && S.cash[p] >= BOARD[i].house;
@@ -36,7 +35,7 @@ export const CARDS = [
 // Wie viel ein Besitz für einen Spieler wert ist: fast volle Farben zählen mehr.
 export function score(S, p) {
   let v = 0;
-  GROUPS.forEach((l, g) => { const m = l.filter((i) => S.own[i] === p), sum = m.reduce((a, i) => a + BOARD[i].price, 0); if (g === 7) v += m.length * (200 + 40 * m.length); else v += sum * (m.length === l.length ? 2.4 : m.length > 1 ? 1.25 : 1); });
+  GROUPS.forEach((l, g) => { const m = l.filter((i) => S.own[i] === p), sum = m.reduce((a, i) => a + BOARD[i].price, 0); if (g === PUB) v += m.length * (200 + 40 * m.length); else v += sum * (m.length === l.length ? 2.4 : m.length > 1 ? 1.25 : 1); });
   return v;
 }
 const swapped = (S, a, b) => { const own = [...S.own]; [own[a], own[b]] = [own[b], own[a]]; return { ...S, own }; };
