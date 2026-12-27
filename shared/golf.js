@@ -2,20 +2,39 @@
 // fester Zeitschritt und nur + - * / sqrt, damit alle Geräte dieselbe Bahn rechnen.
 export const GW = 360, GH = 600, BALL = 7, HOLE = 12;
 export const TICKS_PER_MS = 0.24, DT = 1 / 240;
-export const VMAX = 640, MAX_STROKES = 8;
+export const VMAX = 640, MAX_STROKES = 14; // höchstens; jede Bahn hat ihre eigene Grenze l.max
 const FRICTION = 135, SAND = 760, DRAG = 0.45, MAX_TICKS = 10 * 240;
 
 export const GOLF_GROUPS = [{ label: 'Löcher', opts: { 3: '3 Löcher', 5: '5 Löcher' } }, { label: 'Schwierigkeit', opts: { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' } }];
 export const GOLF_MODES = {};
-for (const n of [3, 5]) for (const [d, t] of [['leicht', 'Lange Ziellinie, freundliche Bahnen.'], ['mittel', 'Kurze Ziellinie, mehr Hindernisse, das Loch verzeiht weniger.'], ['schwer', 'Fast keine Ziellinie, fiese Bahnen. Nur mit genau der richtigen Kraft fällt der Ball.']]) GOLF_MODES[`${n}-${d}`] = { holes: n, diff: d, label: `${n} Löcher, ${d}`, info: t };
+for (const n of [3, 5]) for (const [d, t] of [['leicht', 'Lange Ziellinie, freundliche Bahnen, eine davon richtig lang.'], ['mittel', 'Kürzere Ziellinie, mehr Hindernisse, das Loch verzeiht weniger. Lange Bahnen brauchen oft 6 Schläge.'], ['schwer', 'Fast keine Ziellinie, fiese und sehr lange Bahnen mit 6 bis 8 Schlägen. Nur mit genau der richtigen Kraft fällt der Ball.']]) GOLF_MODES[`${n}-${d}`] = { holes: n, diff: d, label: `${n} Löcher, ${d}`, info: t };
 export const TURN_SECS = 25;
 
 // Loch: Über der Öffnung fällt der Ball (GRAV). Erst wenn er so tief ist wie sein Halbmesser, ist er drin.
 // Zu schnell heißt: Er ist drüben, bevor er tief genug gefallen ist. Auf Schwer fällt er langsamer, man muss also feiner dosieren.
 export const DEEP = BALL;
-const GRAV = { leicht: 1500, mittel: 1150, schwer: 850 }, TILT = 320, LIP = 1.2;
+const GRAV = { leicht: 1250, mittel: 950, schwer: 700 }, TILT = 320, LIP = 1.2;
 
 const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+// Lange Bahn: Weg als Punktliste, daraus wird ein Korridor mit halber Breite q. Nur + - * / und Wurzel, damit alle Geräte dieselben Banden haben.
+export function lane(path, q) {
+  const n = path.length, dir = path.slice(1).map(([x, y], i) => { const a = x - path[i][0], b = y - path[i][1], l = Math.sqrt(a * a + b * b); return [a / l, b / l]; }), left = [], right = [];
+  path.forEach(([x, y], i) => {
+    const a = dir[i - 1] || dir[i], b = dir[i] || a, e = !i ? -q : i === n - 1 ? q : 0, k = q / (1 + a[0] * b[0] + a[1] * b[1]), mx = (a[1] + b[1]) * k, my = -(a[0] + b[0]) * k;
+    left.push([x + mx + a[0] * e, y + my + a[1] * e]); right.push([x - mx + a[0] * e, y - my + a[1] * e]);
+  });
+  return [...left, ...right.reverse()];
+}
+// Ecken abrunden: Der Ball gleitet herum, statt hängen zu bleiben
+export function round(poly, r) {
+  const out = [], n = poly.length;
+  poly.forEach(([x, y], i) => {
+    const [ax, ay] = poly[(i + n - 1) % n], [bx, by] = poly[(i + 1) % n], la = Math.sqrt((ax - x) * (ax - x) + (ay - y) * (ay - y)), lb = Math.sqrt((bx - x) * (bx - x) + (by - y) * (by - y)), q = Math.min(r, la * 0.45, lb * 0.45);
+    const px = x + (ax - x) / la * q, py = y + (ay - y) / la * q, qx = x + (bx - x) / lb * q, qy = y + (by - y) / lb * q;
+    const m = r > 10 ? 8 : 3; for (let k = 0; k <= m; k++) { const t = k / m, u = 1 - t; out.push([u * u * px + 2 * u * t * x + t * t * qx, u * u * py + 2 * u * t * y + t * t * qy]); }
+  });
+  return out;
+}
 // blocks: Polygone · sand/water: Kreise {x,y,r} oder Rechtecke {x,y,w,h}
 // ice: glatte Zonen · boosts: Turbofelder {x,y,w,h,ax,ay} · pipes: Rohr von a nach b, Austritt in Richtung (ox,oy)
 // gum: Kaugummi, Ball klebt und der nächste Schlag wird schwächer · jumps: Trampolin, Ball fliegt über Zonen hinweg
@@ -100,13 +119,52 @@ export const LEVELS = [
     bumpers: [{ x: 90, y: 440, r: 15 }, { x: 180, y: 410, r: 15 }, { x: 270, y: 440, r: 15 }, { x: 130, y: 260, r: 15 }, { x: 230, y: 260, r: 15 }], gum: [{ x: 90, y: 340, r: 26 }, { x: 180, y: 330, r: 26 }, { x: 270, y: 340, r: 26 }, { x: 90, y: 180, r: 26 }, { x: 180, y: 170, r: 22 }, { x: 270, y: 180, r: 26 }] },
   { name: 'Endgegner', diff: 'schwer', theme: 'nacht', par: 4, tee: [85, 530], hole: [275, 85], outline: rect(40, 40, 280, 525),
     water: [{ x: 40, y: 330, w: 280, h: 70 }], jumps: [{ x: 85, y: 430, r: 20 }, { x: 265, y: 430, r: 20 }], blocks: [rect(170, 440, 16, 125)], spinners: [{ x: 180, y: 235, r: 60, period: 640 }], movers: [{ x: 170, y: 130, w: 60, h: 12, range: 85, period: 620 }], sand: [{ x: 80, y: 90, r: 34 }] },
+  // ---------- Lange Bahnen: Kamera folgt dem Ball ----------
+  { name: 'Radweg', diff: 'leicht', par: 5, w: 400, h: 1480, q: 62, path: [[110, 1390], [110, 960], [290, 740], [290, 360], [110, 130]],
+    sand: [{ x: 60, y: 1130, r: 34 }, { x: 330, y: 560, r: 34 }], bumpers: [{ x: 110, y: 1010, r: 16 }, { x: 290, y: 440, r: 16 }], boosts: [{ x: 262, y: 640, w: 56, h: 60, ax: 0, ay: -420 }] },
+  { name: 'Promenade', diff: 'leicht', theme: 'strand', par: 6, w: 540, h: 1340, q: 60, path: [[110, 1240], [110, 940], [430, 940], [430, 540], [110, 540], [110, 120]],
+    water: [{ x: 270, y: 885, r: 34 }, { x: 485, y: 740, r: 36 }], sand: [{ x: 280, y: 590, r: 34 }, { x: 60, y: 330, r: 34 }], bumpers: [{ x: 110, y: 1090, r: 14 }] },
+  { name: 'Zuckerstange', diff: 'leicht', theme: 'bonbon', par: 5, w: 520, h: 1300, q: 62, path: [[410, 1200], [410, 130], [120, 130], [120, 560]],
+    gum: [{ x: 372, y: 800, r: 30 }, { x: 450, y: 620, r: 30 }], bumpers: [{ x: 410, y: 960, r: 16 }, { x: 260, y: 130, r: 16 }], boosts: [{ x: 382, y: 380, w: 56, h: 70, ax: 0, ay: -420 }] },
+  { name: 'Rodelbahn', diff: 'leicht', theme: 'eis', par: 5, w: 460, h: 1500, q: 62, path: [[110, 1410], [110, 1060], [340, 830], [340, 470], [110, 250], [110, 120]],
+    ice: [{ x: 48, y: 1070, w: 124, h: 160 }, { x: 278, y: 480, w: 124, h: 230 }], bumpers: [{ x: 225, y: 945, r: 15 }], spinners: [{ x: 340, y: 760, r: 36, period: 1100 }] },
+  { name: 'Stadtring', diff: 'mittel', par: 8, w: 700, h: 1200, q: 56, path: [[100, 1110], [100, 110], [600, 110], [600, 960], [340, 960], [340, 380]],
+    movers: [{ x: 44, y: 800, w: 48, h: 14, range: 64, period: 800 }, { x: 544, y: 420, w: 48, h: 14, range: 64, period: 700 }], spinners: [{ x: 100, y: 420, r: 40, period: 900 }], bumpers: [{ x: 350, y: 110, r: 16 }, { x: 600, y: 700, r: 16 }],
+    sand: [{ x: 470, y: 990, r: 28 }], slopes: [{ x: 284, y: 330, w: 112, h: 130, ax: 75, ay: 0 }], blocks: [rect(284, 640, 62, 14)] },
+  { name: 'Leinekurve', diff: 'mittel', theme: 'strand', par: 7, w: 520, h: 1720, q: 55, path: [[110, 1620], [110, 1380], [400, 1160], [110, 920], [400, 680], [110, 440], [300, 130]],
+    water: [{ x: 255, y: 1230, r: 24 }, { x: 260, y: 760, r: 24 }, { x: 62, y: 1500, r: 28 }], sand: [{ x: 390, y: 1130, r: 26 }, { x: 118, y: 900, r: 26 }], bumpers: [{ x: 255, y: 1040, r: 13 }, { x: 255, y: 560, r: 13 }], spinners: [{ x: 205, y: 285, r: 34, period: 820 }] },
+  { name: 'Nachtbus', diff: 'mittel', theme: 'nacht', par: 8, w: 600, h: 1480, q: 56, path: [[100, 1390], [100, 1080], [490, 1080], [490, 700], [100, 700], [100, 330], [490, 330], [490, 120]],
+    boosts: [{ x: 240, y: 1052, w: 80, h: 56, ax: 520, ay: 0 }], magnets: [{ x: 300, y: 770, r: 70, f: 420 }], movers: [{ x: 434, y: 900, w: 46, h: 14, range: 66, period: 760 }], pipes: [{ a: [64, 1042], b: [490, 1010], ox: 0, oy: -1 }], spinners: [{ x: 100, y: 520, r: 38, period: 800 }], bumpers: [{ x: 300, y: 330, r: 16 }], slopes: [{ x: 434, y: 64, w: 112, h: 110, ax: -75, ay: 0 }] },
+  { name: 'Kaugummiband', diff: 'mittel', theme: 'bonbon', par: 7, w: 600, h: 1400, q: 57, path: [[490, 1310], [490, 900], [110, 900], [110, 500], [490, 500], [490, 120]],
+    gum: [{ x: 433, y: 1090, w: 72, h: 40 }, { x: 260, y: 900, w: 60, h: 57 }, { x: 53, y: 660, w: 70, h: 40 }], jumps: [{ x: 460, y: 1170, r: 18 }], bumpers: [{ x: 380, y: 880, r: 14 }, { x: 240, y: 480, r: 14 }, { x: 330, y: 525, r: 14 }], movers: [{ x: 433, y: 330, w: 46, h: 14, range: 68, period: 780 }] },
+  { name: 'Brockenabfahrt', diff: 'schwer', theme: 'eis', par: 8, w: 620, h: 1760, q: 53, path: [[100, 1670], [100, 1300], [510, 1300], [510, 940], [260, 940], [100, 760], [100, 440], [420, 440], [420, 120]],
+    ice: [{ x: 47, y: 1360, w: 106, h: 200 }, { x: 160, y: 1247, w: 250, h: 106 }, { x: 457, y: 1000, w: 106, h: 180 }, { x: 160, y: 387, w: 200, h: 106 }], water: [{ x: 540, y: 1250, r: 24 }, { x: 47, y: 560, w: 44, h: 80 }], bumpers: [{ x: 290, y: 1300, r: 14 }, { x: 380, y: 915, r: 14 }], spinners: [{ x: 100, y: 700, r: 34, period: 700 }], slopes: [{ x: 367, y: 230, w: 106, h: 70, ax: 0, ay: 300 }, { x: 367, y: 67, w: 106, h: 110, ax: 85, ay: 0 }] },
+  { name: 'Bermudadreieck', diff: 'schwer', theme: 'strand', par: 8, w: 660, h: 1500, q: 54, path: [[110, 1410], [110, 1050], [540, 1050], [540, 640], [300, 640], [110, 450], [110, 130], [430, 130]],
+    water: [{ x: 56, y: 1220, w: 60, h: 50 }, { x: 270, y: 996, w: 90, h: 58 }, { x: 494, y: 800, r: 26 }, { x: 200, y: 545, r: 22 }, { x: 56, y: 280, w: 108, h: 62 }], jumps: [{ x: 110, y: 392, r: 20 }], movers: [{ x: 486, y: 900, w: 44, h: 14, range: 64, period: 640 }], bumpers: [{ x: 420, y: 615, r: 14 }, { x: 250, y: 150, r: 14 }], sand: [{ x: 460, y: 1085, r: 24 }], slopes: [{ x: 380, y: 76, w: 100, h: 108, ax: 0, ay: 85 }] },
+  { name: 'Ihmezentrum', diff: 'schwer', theme: 'nacht', par: 8, w: 680, h: 1440, q: 54, path: [[100, 1350], [100, 100], [330, 100], [330, 1080], [580, 1080], [580, 420]],
+    boosts: [{ x: 72, y: 940, w: 56, h: 60, ax: 0, ay: -520 }, { x: 302, y: 560, w: 56, h: 60, ax: 0, ay: 520 }], movers: [{ x: 46, y: 1130, w: 46, h: 14, range: 62, period: 620 }, { x: 46, y: 480, w: 46, h: 14, range: 62, period: 520 }, { x: 276, y: 760, w: 46, h: 14, range: 62, period: 560 }], spinners: [{ x: 100, y: 800, r: 38, period: 640 }, { x: 330, y: 420, r: 38, period: 700 }, { x: 580, y: 760, r: 36, period: 600 }], magnets: [{ x: 60, y: 250, r: 60, f: 480 }], pipes: [{ a: [375, 1115], b: [330, 170], ox: 0, oy: 1 }], bumpers: [{ x: 455, y: 1080, r: 15 }], slopes: [{ x: 526, y: 366, w: 108, h: 120, ax: -85, ay: 0 }] },
+  { name: 'Marathon', diff: 'schwer', theme: 'rasen', par: 9, w: 640, h: 1900, q: 54, path: [[110, 1810], [110, 1500], [530, 1500], [530, 1180], [320, 1180], [110, 990], [110, 640], [530, 640], [530, 330], [300, 330], [300, 110]],
+    sand: [{ x: 156, y: 1640, r: 30 }, { x: 420, y: 1465, r: 30 }, { x: 66, y: 820, r: 32 }], water: [{ x: 250, y: 1500, w: 60, h: 54 }, { x: 487, y: 1320, r: 26 }, { x: 330, y: 586, w: 70, h: 52 }], bumpers: [{ x: 210, y: 1080, r: 13 }, { x: 530, y: 500, r: 14 }], gum: [{ x: 110, y: 910, r: 26 }], spinners: [{ x: 110, y: 730, r: 36, period: 680 }], movers: [{ x: 246, y: 230, w: 44, h: 14, range: 64, period: 600 }], boosts: [{ x: 400, y: 302, w: 60, h: 56, ax: -420, ay: 0 }, { x: 340, y: 1472, w: 60, h: 56, ax: 520, ay: 0 }], slopes: [{ x: 246, y: 56, w: 108, h: 110, ax: 80, ay: 0 }] },
 ];
 for (const l of LEVELS) {
+  if (l.path) { l.long = true; l.tee = l.path[0]; l.hole = l.path[l.path.length - 1]; l.outline = lane(l.path, l.q); }
+  l.w ||= GW; l.h ||= GH; l.max = Math.min(MAX_STROKES, Math.max(8, l.par + 5));
+  l.outline = round(l.outline, l.long ? 40 : 26); l.blocks = (l.blocks || []).map((b) => round(b, 6));
   l.segs = [];
-  for (const poly of [l.outline, ...(l.blocks || [])])
-    poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; l.segs.push([p[0], p[1], q[0], q[1]]); });
+  for (const poly of [l.outline, ...l.blocks])
+    poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; if (p[0] !== q[0] || p[1] !== q[1]) l.segs.push([p[0], p[1], q[0], q[1]]); });
 }
 
+// Banden nach Kacheln sortiert: pro Schritt zählen nur die in der Nähe
+const CELL = 40, REACH = BALL + 16, NONE = [];
+function nearSegs(l, x, y) {
+  const g = l.grid ||= new Map(), cx = Math.floor(x / CELL), cy = Math.floor(y / CELL), key = cx * 4096 + cy; let q = g.get(key);
+  if (!q) {
+    const x0 = cx * CELL - REACH, x1 = x0 + CELL + REACH * 2, y0 = cy * CELL - REACH, y1 = y0 + CELL + REACH * 2;
+    q = l.segs.filter(([a, b, c, d]) => Math.max(a, c) >= x0 && Math.min(a, c) <= x1 && Math.max(b, d) >= y0 && Math.min(b, d) <= y1); g.set(key, q.length ? q : NONE);
+  }
+  return q;
+}
 const inZone = (z, x, y) => z.r ? (x - z.x) * (x - z.x) + (y - z.y) * (y - z.y) < z.r * z.r
   : x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h;
 export function inPoly(poly, x, y) {
@@ -179,7 +237,7 @@ export function stepShot(l, s) {
     circle(m.x, m.y, 11 + BALL, 0, 0.8);
   }
   for (const b of l.bumpers || []) circle(b.x, b.y, b.r + BALL, 0, 1.05);
-  for (const [ax, ay, bx, by] of l.segs) {
+  for (const [ax, ay, bx, by] of nearSegs(l, s.x, s.y)) {
     const ex = bx - ax, ey = by - ay;
     let t = ((s.x - ax) * ex + (s.y - ay) * ey) / (ex * ex + ey * ey);
     t = t < 0 ? 0 : t > 1 ? 1 : t;

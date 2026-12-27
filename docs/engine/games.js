@@ -82,7 +82,8 @@ export class Golf {
     Object.assign(this, o);
     const m = G.GOLF_MODES[this.mode], all = G.LEVELS.map((_, i) => i).filter((i) => G.LEVELS[i].diff === m.diff);
     for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-    this.holes = all.slice(0, m.holes);
+    const long = all.filter((i) => G.LEVELS[i].long), short = all.filter((i) => !G.LEVELS[i].long), k = (m.holes > 3 ? 2 : 1) + (m.diff === 'schwer'); // warm werden, dann lang und kurz im Wechsel, zum Schluss eine lange Bahn
+    this.holes = []; for (let q = 0; q < m.holes; q++) this.holes.push((m.holes - 1 - q) % 2 === 0 && this.holes.filter((i) => G.LEVELS[i].long).length < k && q > 0 || m.holes - q <= k - this.holes.filter((i) => G.LEVELS[i].long).length ? long.pop() : short.pop());
     this.scores = Array.from({ length: this.n }, () => []);
     this.pts = Array(this.n).fill(0);
     this.out = Array(this.n).fill(false);
@@ -104,7 +105,7 @@ export class Golf {
     for (let k = 0; k < this.n; k++) { this.turn = (this.turn + 1) % this.n; if (!this.balls[this.turn].done) { this.arm(G.TURN_SECS * 1000, wait); return; } }
     this.turn = -1; this.deadline = 0; clearTimeout(this.timer);
     const min = Math.min(...this.balls.filter((_, i) => !this.out[i]).map((b) => b.strokes));
-    this.balls.forEach((b, i) => { const s = this.out[i] ? G.MAX_STROKES : b.strokes; this.scores[i].push(s); if (!this.out[i] && s === min) this.pts[i]++; });
+    this.balls.forEach((b, i) => { const s = this.out[i] ? this.level.max : b.strokes; this.scores[i].push(s); if (!this.out[i] && s === min) this.pts[i]++; });
     this.adv = setTimeout(() => this.card(), wait + 700);
   }
   card() {
@@ -119,7 +120,7 @@ export class Golf {
   skip() { // Zeit um: kostet einen Schlag
     if (this.over || this.paused || this.turn < 0) return;
     const p = this.turn, b = this.balls[p];
-    b.strokes++; b.done = b.strokes >= G.MAX_STROKES;
+    b.strokes++; b.done = b.strokes >= this.level.max;
     this.next();
     this.emit({ k: 'skip', p, ...this.state() });
   }
@@ -131,8 +132,8 @@ export class Golf {
     if (int(d.tick, 1e7) && Math.abs(d.tick - tick) < 300) tick = Math.max(0, d.tick);
     const from = this.balls.map(({ x, y, on, done }) => ({ x, y, on, done })), r = G.runWorld(this.level, from, p, d.vx, d.vy, tick), me = this.balls[p];
     r.balls.forEach((q, i) => { if (!q) return; const b = this.balls[i]; b.x = q.x; b.y = q.y; b.on = q.on; if (q.sunk) b.sunk = b.done = true; });
-    me.strokes = Math.min(G.MAX_STROKES, me.strokes + (r.balls[p].water ? 2 : 1));
-    if (me.strokes >= G.MAX_STROKES) me.done = true;
+    me.strokes = Math.min(this.level.max, me.strokes + (r.balls[p].water ? 2 : 1));
+    if (me.strokes >= this.level.max) me.done = true;
     const ids = (k) => r.balls.map((q, i) => (q?.[k] ? i : -1)).filter((i) => i >= 0);
     this.next(r.n / G.TICKS_PER_MS + 150);
     this.emit({ k: 'shot', p, vx: d.vx, vy: d.vy, tick, from, n: r.n, water: ids('water'), home: ids('home'), ...this.state() });

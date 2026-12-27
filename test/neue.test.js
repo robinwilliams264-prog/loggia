@@ -322,3 +322,8 @@ test('Zielen: Geschossen wird genau das, was zuletzt zu sehen war, und die Vorsc
     const r = GG.runWorld(l, b, 0, v[0], v[1], n * 50); assert.equal(r.n, w.n); if (!w.b[0].reset) assert.deepEqual([r.balls[0].x, r.balls[0].y], [w.b[0].x, w.b[0].y]);
   }
 });
+test('Minigolf: jede Runde hat lange Bahnen, höchstens so viele Schläge wie erlaubt', () => {
+  for (const [m, k] of [['3-leicht', 1], ['3-mittel', 1], ['3-schwer', 2], ['5-leicht', 2], ['5-mittel', 2], ['5-schwer', 3]]) for (let i = 0; i < 30; i++) { const { g } = mk(Golf, { mode: m }); assert.equal(g.holes.length, +m[0]); assert.equal(new Set(g.holes).size, +m[0]); assert.equal(g.holes.filter((h) => GG.LEVELS[h].long).length, k, m); g.stop(); clearTimeout(g.adv); }
+  for (const l of GG.LEVELS) { assert.ok(l.max >= l.par + 4 && l.max <= GG.MAX_STROKES, l.name); assert.ok(GG.inPoly(l.outline, ...l.tee) && GG.inPoly(l.outline, ...l.hole), l.name); assert.ok(l.outline.every(([x, y]) => x > 12 && x < l.w - 12 && y > 12 && y < l.h - 12), l.name + ' ragt heraus'); }
+  const { g, ev } = mk(Golf, { mode: '3-schwer', n: 1 }); while (g.balls[0].strokes < g.level.max) { clearTimeout(g.timer); g.skip(); } assert.ok(g.balls[0].done && ev.length === g.level.max); g.stop(); clearTimeout(g.adv);
+});

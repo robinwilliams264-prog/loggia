@@ -33,7 +33,7 @@ test('Golf: jede Bahn ist lösbar, Ball bleibt immer im Feld', async () => {
   })));
   LEVELS.forEach((l, i) => console.log(`  Bahn ${i + 1} ${l.name} (${l.diff}): Par ${l.par}, Suche ${got[i]}`));
   LEVELS.forEach((l, i) => assert.ok(got[i] && got[i] <= l.par, l.name));
-  for (const d of ['leicht', 'mittel', 'schwer']) assert.equal(LEVELS.filter((l) => l.diff === d).length, 12);
+  for (const d of ['leicht', 'mittel', 'schwer']) assert.equal(LEVELS.filter((l) => l.diff === d).length, 16);
 });
 test('Tischfußball: Bots spielen, Tore fallen, nichts verlässt das Feld, Rechnung ist wiederholbar', () => {
   const score = [0, 0], names = Object.keys(K.FORMS); let longest = 0, shots = 0;

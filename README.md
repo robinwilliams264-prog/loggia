@@ -4,7 +4,7 @@ Zehn Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischf
 
 ## Die Spiele
 
-- **Minigolf** (2–4): 3 oder 5 Löcher, leicht, mittel oder schwer, 36 Bahnen mit Eis, Sand, Kaugummi, Rohren, Magneten und Windmühlen. Reihum schlagen, fremde Bälle wegschießen. Wer im Wasser landet, kommt zurück auf seinen alten Platz; liegt dort schon jemand, geht es zum Abschlag.
+- **Minigolf** (2–4): 3 oder 5 Löcher, leicht, mittel oder schwer, 48 Bahnen mit Eis, Sand, Kaugummi, Portalen, Magneten und Windmühlen. In jeder Runde ist mindestens eine lange Bahn dabei, die Kamera folgt dem Ball. Reihum schlagen, fremde Bälle wegschießen. Wer im Wasser landet, kommt zurück auf seinen alten Platz; liegt dort schon jemand, geht es zum Abschlag.
 - **Tischfußball** (2): Tore zum Sieg, Pässe pro Zug und Zahl der Bälle einstellbar. Vor dem Spiel wählt jeder je eine von vier Aufstellungen für Angriff und Verteidigung, danach stehen sie fest. Ein angespielter Mitspieler stellt sich von selbst hinter den Ball und die gleiche Seite ist noch mal dran.
 - **Wiehberg** (2–4): Viertel in Hannover kaufen, ganze Farben sammeln, bis zu drei Häuser bauen, Miete kassieren, auf dem Traden-Feld Besitz tauschen. Ziel 3.000, 5.000 oder 7.000 $, 30, 50 oder unbegrenzt viele Runden. Allein gegen drei Computer.
 - **Ludo** (1–4): einzeln oder im Doppel 2 gegen 2, kurz oder lang, Sternfelder sicher oder aus. Raus geht es mit 6 oder 1, mit allen Korken im Häuschen hat man drei Versuche. Allein geht es gegen drei Computer.
