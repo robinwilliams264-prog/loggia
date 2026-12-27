@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreCard, needsRack, runRoll, validRoll } from '../shared/bowling.js';
+import { scoreCard, needsRack, runRoll, validRoll, newRoll, stepRoll, FOUL, QS } from '../shared/bowling.js';
 import { land, CUPS, bonuses } from '../shared/rampe.js';
 import * as S from '../shared/blech.js';
 import { Blech, Bowling, Rampe, Golf, Reversi, Becher } from '../server/games.js';
@@ -27,6 +27,23 @@ test('Bowling: Physik ist plausibel', () => {
   console.log('  Pins pro Wurf:', JSON.stringify(cnt), 'Schnitt', (sum / n).toFixed(1));
   assert.ok(cnt[10] / n > 0.05 && cnt[10] / n < 0.45); assert.ok(sum / n > 5);
   assert.deepEqual(runRoll({ x: 20, a: -100, v: 600, s: 0 }, all).standing, all);
+});
+test('Bowling: Die Kugel folgt der gewischten Linie genau, danach dreht sie weich weiter', () => {
+  const none = Array(10).fill(false), q = Array.from({ length: 22 }, (_, i) => Math.round((100 + 70 * Math.sin((i + 1) / 22 * Math.PI)) * 10)), d = { x: 100, a: -40, v: 600, s: -20, q };
+  assert.ok(validRoll(d)); const w = newRoll(d, none); let max = 0, last = null, ruck = 0;
+  while (!w.over) { stepRoll(w); const i = (FOUL - w.ball.y) / QS; if (i < 22) max = Math.max(max, Math.abs(w.ball.x - 100 - 70 * Math.sin(i / 22 * Math.PI))); if (last !== null && w.ball.y > 200) ruck = Math.max(ruck, Math.abs(w.ball.vx - last)); last = w.ball.vx; }
+  console.log('  Abweichung', max.toFixed(3), 'größter Ruck', ruck.toFixed(1)); assert.ok(max < 0.5); assert.ok(ruck < 15); assert.equal(w.gutter, 0);
+  assert.equal(newRoll({ ...d, q: undefined }, none).q, null);
+  for (const bad of ['x', [1.5], [null], Array(31).fill(1000), [99999]]) assert.ok(!validRoll({ ...d, q: bad }));
+  const g = newRoll({ ...d, q: [1300, 1700, 2100, 2300] }, none); while (!g.over) stepRoll(g); assert.equal(g.gutter, 1, 'neben die Bahn gewischt: Rinne');
+});
+test('Tischfußball: Anspiel zählt aus jeder Richtung und auch über einen Gegner', () => {
+  const far = (k) => [20 + (k % 5) * 40, k < 5 ? 520 : 20];
+  for (let w = 0; w < 24; w++) { const c = Math.cos(w / 12 * Math.PI), s = Math.sin(w / 12 * Math.PI), pos = Array.from({ length: 11 }, (_, k) => far(k)); pos[1] = [170, 270]; pos[10] = [170 + c * 70, 270 + s * 70]; pos[0] = [170 + c * 120, 270 + s * 120];
+    const r = KK.run(pos, 0, Math.trunc(-c * 700), Math.trunc(-s * 700), { pass: true }); assert.equal(r.stuck?.d, 1, `Richtung ${w}`); assert.ok(r.pos[1][1] > r.pos[10][1] + 25, 'steht hinter dem Ball'); }
+  const pos = Array.from({ length: 11 }, (_, k) => far(k)); pos[0] = [100, 420]; pos[10] = [100, 370]; pos[5] = [112, 250]; let n = 0; // Ball prallt am Gegner ab
+  for (let x = 20; x < 100; x += 4) for (let y = 260; y < 420; y += 10) { const p = pos.map((q) => [...q]); p[1] = [x, y]; if (Math.hypot(x - 100, y - 420) < 40 || Math.hypot(x - 100, y - 370) < 34 || Math.hypot(x - 112, y - 250) < 40) continue; const sim = KK.newShot(p, 0, 0, -900, { pass: true }); let foe = false; while (!sim.over) { KK.stepShot(sim); if (!sim.stuck && Math.hypot(sim.o[5].vx, sim.o[5].vy) > 0) foe = true; } if (foe && sim.stuck?.d === 1) n++; }
+  assert.ok(n > 0, 'Pass über den Gegner'); console.log('  Pässe über den Gegner', n);
 });
 test('Rampe: jede Tasche erreichbar', () => {
   const s = new Set(); for (let a = -1000; a <= 1000; a += 20) for (let p = 0; p <= 1000; p += 10) s.add(land({ a, p }).pts);
@@ -172,7 +189,7 @@ test('Becherwurf: Dreieck, alle Becher erreichbar, beide drin heißt noch mal, P
   const aim = ([x, y]) => ({ k: 'toss', p: Math.round((y - 20) / 0.21), a: Math.round(x / (50 + y * 0.45) * 1000) });
   const { ev, res, g } = mk(Becher, { mode: 'sechs' });
   for (let i = 0; i < 2; i++) { g.busy = 0; g.input(0, aim(g.cups[1][0])); } assert.equal(g.turn, 0); assert.ok(g.again); assert.equal(g.cups[1].length, 4);
-  g.busy = 0; g.input(0, { k: 'toss', a: 5000, p: 0 }); assert.equal(g.balls, 2); g.input(0, aim(g.cups[1][0])); g.busy = 0; g.input(0, { k: 'toss', a: 0, p: 0 }); assert.equal(g.turn, 1); assert.deepEqual(g.cups[1], C.rack(3));
+  g.busy = 0; g.input(0, { k: 'toss', a: 5000, p: 0 }); assert.equal(g.balls, 2); g.input(0, aim(g.cups[1][0])); g.busy = 0; g.input(0, { k: 'toss', a: 0, p: 0 }); assert.equal(g.turn, 1); assert.equal(g.cups[1].length, 3); for (const q of g.cups[1]) assert.ok(C.rack(6).some((z) => z[0] === q[0] && z[1] === q[1]), 'Becher bleiben, wo sie standen');
   g.late(); assert.equal(g.turn, 0);
   for (let i = 0; i < 9 && !g.over; i++) { g.busy = 0; g.input(0, aim(g.cups[1][0])); }
   assert.ok(g.over); assert.equal(ev.at(-1).turn, -1); g.done(); await nap(5); assert.deepEqual(res.map((r) => r.winners), [[0]]);
@@ -333,7 +350,7 @@ test('Ludo: alle im Häuschen heißt drei Versuche, 1 und 6 bringen raus', () =>
   g.pos[0] = [36, -1, -1, -1]; g.turn = 0; g.fresh(); go(5); assert.equal(g.turn, 1, 'einer steht noch draußen: nur ein Wurf'); g.stop();
 });
 test('Zielen: Geschossen wird genau das, was zuletzt zu sehen war, und die Vorschau trifft den Endpunkt', () => {
-  const q = new Pull({ id: 1, x: 200, y: 200, t: 0 }, 175, 1.35); for (let i = 1; i <= 12; i++) q.move({ id: 1, x: 200 - i * 3, y: 200 + i * 8, t: i * 16 });
+  const q = new Pull({ id: 1, x: 200, y: 200, t: 0 }, 88, 1.2); for (let i = 1; i <= 12; i++) q.move({ id: 1, x: 200 - i * 3, y: 200 + i * 8, t: i * 16 });
   const seen = q.look(); q.move({ id: 1, x: 150, y: 312, t: 200 }); assert.deepEqual(q.end({ id: 1, x: 150, y: 312, t: 203 }), seen);
   for (let n = 0; n < GG.LEVELS.length; n++) { // Vorschau und Server rechnen denselben Weg
     const l = GG.LEVELS[n], b = [{ x: 0, y: 0, on: false, done: false }], v = [((n * 97) % 500) - 250, -300 + ((n * 31) % 120)], w = GG.newWorld(l, b, 0, v[0], v[1], n * 50); while (!w.over) GG.stepWorld(w);

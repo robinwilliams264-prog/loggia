@@ -67,8 +67,8 @@ export function stepShot(s) {
     const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (b.ball && !a.ball) { // Wer hat den Ball berührt?
       if (i === s.i) s.ok[j] ??= true;
-      else if ((i < 5) !== (s.i < 5)) s.ok[j] = false;
-      else if (s.pass && !s.stuck && s.ok[j]) { s.stuck = { d: i, b: j }; a.vx = a.vy = b.vx = b.vy = 0; a.m = b.m = 1e6; s.hit = 200; s.hx = b.x; s.hy = b.y; continue; }
+      else if ((i < 5) === (s.i < 5) && s.pass && !s.stuck && s.ok[j]) { // jeder Kontakt zählt: von jeder Seite, über die Bande oder über einen Gegner
+        s.stuck = { d: i, b: j }; a.vx = a.vy = b.vx = b.vy = 0; a.m = b.m = 1e6; s.hit = 200; s.hx = b.x; s.hy = b.y; continue; }
     }
     if (rel <= 0) continue;
     const k = 1.9 * rel / M;
@@ -112,7 +112,7 @@ export function behind(pos, { d, b }) {
     const nx = (gx * c - gy * s) / l, ny = (gx * s + gy * c) / l, x = lim(bx + nx * (f - D), DR, KW), y = lim(by + ny * (f - D), DR, KH), u = x + nx * D, v = y + ny * D;
     if (u >= BR && u <= KW - BR && v >= BR && v <= KH - BR && !near(x, y, DR, b) && (!f || !near(u, v, BR, b))) { to = [x, y, u, v]; return; }
   } };
-  test(TURNS.slice(0, 7), 54); test(TURNS, 54);
+  test(TURNS.slice(0, 1), 30); test(TURNS.slice(0, 7), 54); test(TURNS, 54);
   if (to) { const q = to.map((v) => Math.round(v * 100) / 100); p[d] = [q[0], q[1]]; p[b] = [q[2], q[3]]; }
   return p;
 }

@@ -269,8 +269,8 @@ export class Bowling extends Lanes {
   secs() { return this.frames * 40; }
   fresh() { return { rolls: [], standing: Array(10).fill(true) }; }
   valid(d) { return B.validRoll(d); }
-  roll(x, { x: px, a, v, s }) {
-    const d = { x: px, a, v, s }, before = x.standing, r = B.runRoll(d, before);
+  roll(x, { x: px, a, v, s, q }) {
+    const d = { x: px, a, v, s, ...(q && { q }) }, before = x.standing, r = B.runRoll(d, before);
     const count = (st) => st.filter(Boolean).length, down = count(before) - count(r.standing);
     x.rolls.push(down);
     x.standing = B.needsRack(x.rolls, this.frames) ? Array(10).fill(true) : r.standing;
@@ -416,8 +416,7 @@ export class Becher extends Duel {
   after(ms) {
     this.again = false;
     if (--this.balls <= 0) { // beide getroffen: gleich noch mal
-      const foe = 1 - this.turn, n = this.cups[foe].length;
-      if ([1, 3, 6].includes(n) && n < this.total) this.cups[foe] = C.rack(n); // neu aufstellen
+      const foe = 1 - this.turn; // getroffene Becher bleiben weg, die übrigen stehen, wo sie standen
       if (this.hits === C.BALLS) this.again = true; else { this.volle[this.turn]++; this.turn = foe; }
       this.balls = C.BALLS; this.hits = 0;
       const [a, b] = this.score(), voll = this.rounds && !this.again && this.volle[0] === this.volle[1] && this.volle[0] >= this.rounds && a !== b; // bei Gleichstand gibt es Zusatzrunden

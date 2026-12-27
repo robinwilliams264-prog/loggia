@@ -3,6 +3,7 @@ import { Pull, aimLine, meter, heat, sternRoller, starBall, star, shout, rolling
 import { deko, wolken, punkte } from './golf-bilder.js';
 const poly = (c, p) => { c.beginPath(); p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
 const zone = (c, z) => { if (z.r) { c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); } else rr(c, z.x, z.y, z.w, z.h, 6); };
+const ZUG = 88; // so weit ziehen heißt volle Kraft
 const GRAS = '#86ba16', TIEF = '#5f8f10', PFEIL = '#a9cf52', ZIEGEL = '#d9812a', FUGE = '#b2601a';
 // Umgebung der Bahn: Farbe und was dort herumsteht
 const THEMES = { rasen: ['#7cae14', ['baum', 'kuh', 'herbst', 'schaf', 'baum', 'huhn']], eis: ['#c5e4f5', ['baum', 'zwerg', 'stein', 'baum']], strand: ['#1fa4fa', ['ente']], bonbon: ['#f0b6c8', ['zwerg', 'gelb', 'schaf', 'herbst']], nacht: ['#ecc986', ['herbst', 'gelb', 'stein', 'kuh', 'herbst']] };
@@ -11,13 +12,13 @@ export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.stage = new Stage(x.box, GW, GH); this.t = 0; this.sp = new Sparks(); this.queue = [];
-    this.sight = { leicht: [2400, 2], mittel: [200, 1], schwer: [110, 0] }[GOLF_MODES[x.mode].diff]; // Ziellinie: Rechenschritte und wie viele Banden sie zeigt
+    this.sight = { leicht: [260, 34], mittel: [170, 26], schwer: [110, 18] }[GOLF_MODES[x.mode].diff]; // Ziellinie: Rechenschritte und wie weit ein Abpraller angedeutet wird
     this.load(snap);
     this.stage.ondown = (p) => {
       this.intro = 0; const m = this.map; // Karte antippen oder, wenn man nicht dran ist, ziehen: umschauen
       if (m && p.x > m.x - 6 && p.x < m.x + m.w + 6 && p.y > m.y - 6 && p.y < m.y + m.h + 6) { this.look = { id: p.id, map: { ...m } }; this.peek(p); fx('tap', 0.4); return; }
       if (!this.free() && this.big()) { this.look = { id: p.id, x: p.x, y: p.y, cx: this.cx, cy: this.cy, to: [this.cx, this.cy] }; return; }
-      if (this.free() && !this.drag) { this.drag = new Pull(p, 175, 1.35); fx('tap', 0.5); }
+      if (this.free() && !this.drag) { this.drag = new Pull(p, ZUG, 1.2); fx('tap', 0.5); }
     };
     this.stage.onmove = (p) => { if (this.look?.id === p.id) { this.peek(p); return; } if (this.drag?.id === p.id) this.drag.move(p); };
     this.stage.onup = (p) => { if (this.look?.id === p.id) { this.look = null; return; } if (this.drag?.id === p.id) { this.drag.end(p); const v = this.aim(); this.drag = null; if (v && this.free()) this.shoot(v); } };
@@ -162,20 +163,22 @@ export default class {
   sightline(c, l, v, tick) {
     const w = newWorld(l, this.b, this.seat, v.vx, v.vy, tick), s = w.b[this.seat], p = Math.hypot(v.vx, v.vy) / VMAX, ux = v.vx / VMAX / p, uy = v.vy / VMAX / p, col = heat(p), x0 = s.x, y0 = s.y;
     c.lineCap = 'round'; for (const [q, z] of [['rgba(18,12,31,.4)', 9], ['rgba(255,255,255,.75)', 5]]) { c.strokeStyle = q; c.lineWidth = z; c.beginPath(); c.moveTo(x0 - ux * 11, y0 - uy * 11); c.lineTo(x0 - ux * (13 + 44 * p), y0 - uy * (13 + 44 * p)); c.stroke(); }
-    const [max, walls] = this.sight, parts = [[[x0 + ux * 11, y0 + uy * 11]]], hits = []; let x = x0, y = y0, bounce = 0, end = '', cool = 0;
+    const [max, stub] = this.sight, parts = [[[x0 + ux * 11, y0 + uy * 11]]], hits = [], ab = []; let x = x0, y = y0, end = '', weg = 0;
     for (let n = 0; n < max && !w.over; n++) {
-      stepWorld(w); const d = Math.hypot(s.x - x, s.y - y); if (d > 25) parts.push([]); x = s.x; y = s.y;
+      stepWorld(w); const d = Math.hypot(s.x - x, s.y - y); if (d > 25 && !ab.length) parts.push([]); x = s.x; y = s.y;
+      if (ab.length) { ab.push([x, y]); if (d > 25 || w.knock || s.sunk || s.reset || s.hit > 3 || (weg += d) > stub) break; continue; } // nach der ersten Bande nur noch ein kurzer Ansatz
       if (Math.hypot(x - x0, y - y0) > 11 || n > 60) parts.at(-1).push([x, y]);
       if (w.knock) { end = 'ball'; break; }
       if (s.sunk) { end = 'loch'; break; }
       if (s.reset) { end = 'wasser'; break; }
-      if (s.hit > 3 && n - cool > 4) { cool = n; hits.push([x, y]); if (bounce++ >= walls) { end = 'bande'; break; } }
+      if (s.hit > 3) { hits.push([x, y]); ab.push([x, y]); end = 'bande'; }
     }
     if (w.over && !end) end = 'liegt';
     parts.forEach((q, i) => aimLine(c, q, col, 3.6, i === parts.length - 1 && !['ball', 'loch', 'bande', 'liegt'].includes(end)));
+    for (let i = 1; i < ab.length; i++) { c.strokeStyle = `rgba(255,255,255,${0.6 * (1 - i / ab.length)})`; c.lineWidth = 3; c.beginPath(); c.moveTo(...ab[i - 1]); c.lineTo(...ab[i]); c.stroke(); }
     c.lineWidth = 2; for (const [a, b] of hits) { c.fillStyle = 'rgba(255,255,255,.35)'; c.strokeStyle = '#fff'; c.beginPath(); c.arc(a, b, BALL, 0, 7); c.fill(); c.stroke(); } // hier berührt der Ball die Bande
-    if (end === 'liegt' && this.sight[1]) { c.fillStyle = 'rgba(255,255,255,.4)'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, BALL, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, BALL + 6, 0, 7); c.stroke(); }
-    if (end === 'loch' && this.sight[1]) { c.strokeStyle = '#7ee08a'; c.lineWidth = 4; c.beginPath(); c.arc(l.hole[0], l.hole[1], HOLE + 6 + Math.sin(this.t * 8) * 1.5, 0, 7); c.stroke(); }
+    const leicht = GOLF_MODES[this.mode].diff === 'leicht'; if (end === 'liegt' && leicht) { c.fillStyle = 'rgba(255,255,255,.4)'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, BALL, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, BALL + 6, 0, 7); c.stroke(); }
+    if (end === 'loch' && leicht) { c.strokeStyle = '#7ee08a'; c.lineWidth = 4; c.beginPath(); c.arc(l.hole[0], l.hole[1], HOLE + 6 + Math.sin(this.t * 8) * 1.5, 0, 7); c.stroke(); }
     if (end === 'ball') {
       c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, BALL, 0, 7); c.stroke();
       w.b.forEach((q, i) => { if (q && i !== this.seat && !q.over) { const u = Math.hypot(q.vx, q.vy) || 1, z = 20 + 40 * Math.min(1, u / 400); aimLine(c, [[q.x, q.y], [q.x + q.vx / u * z, q.y + q.vy / u * z]], '#fff', 3); } });

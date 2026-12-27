@@ -238,7 +238,8 @@ const DEAD = 12;
 // Wischtempo zu Kraft 0…1. Logarithmisch: 10 % schneller ist immer gleich viel mehr, egal wie fest man wischt.
 export const flick = (speed) => Math.max(0, Math.min(1, Math.log(speed / 350) / Math.log(3200 / 350)));
 // Nach vorn wischen: Richtung = Ziel, Tempo beim Loslassen = Kraft, gebogener Wisch = Drall. Seitlich schieben setzt den Startpunkt.
-export function swipe(stage, { can, go, move, weak }) {
+// ganz: der ganze Weg des Fingers zählt (Bowling), auch langsam oder im Bogen gewischt
+export function swipe(stage, { can, go, move, weak, ganz }) {
   const st = { pts: [], on: false, last: null };
   let id = null;
   // Richtung als Ausgleichsgerade durch alle Punkte, Tempo nur aus den letzten 110 ms
@@ -255,14 +256,14 @@ export function swipe(stage, { can, go, move, weak }) {
     if (p.id !== id) return;
     const l = st.pts.at(-1), f = st.pts[0];
     if (p.y >= f.y - 14) { move?.(p.x - l.x); st.pts = [{ ...p, y: Math.max(p.y, f.y) }]; return; } // noch nicht losgewischt
-    st.pts.push(p); if (st.pts.length > 240) st.pts.splice(1, 1);
+    st.pts.push(p); if (st.pts.length > (ganz ? 900 : 240)) st.pts.splice(1, 1);
   };
   stage.onup = (p) => {
     if (p.id !== id) return;
-    id = null; st.on = false; const r = read(p.t); st.pts = [];
+    id = null; st.on = false; const r = read(p.t), pts = st.pts; st.pts = [];
     if (!can() || !r) return;
-    if (r.dy < 40 || p.t - r.b.t > 120) { fx('oops', 0.13); weak?.(); return; }
-    st.last = flick(r.speed); fx('throw', st.last); go({ slope: r.slope, speed: r.speed, curve: r.curve });
+    if ((ganz ? pts[0].y - Math.min(...pts.map((z) => z.y)) : r.dy) < 40 || p.t - r.b.t > (ganz ? 300 : 120)) { fx('oops', 0.13); weak?.(); return; }
+    st.last = flick(r.speed); fx('throw', st.last); go({ slope: r.slope, speed: r.speed, curve: r.curve, pts });
   };
   stage.oncancel = (p) => { if (p.id === id) { id = null; st.on = false; st.pts = []; } };
   st.aim = () => (st.on && st.pts.length > 2 ? read(st.pts.at(-1).t) : null);
