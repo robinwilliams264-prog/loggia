@@ -7,7 +7,7 @@ const ZUG = 88; // so weit ziehen heißt volle Kraft
 const GRAS = '#86ba16', TIEF = '#5f8f10', PFEIL = '#a9cf52', ZIEGEL = '#d9812a', FUGE = '#b2601a';
 // Umgebung der Bahn: Farbe und was dort herumsteht
 const THEMES = { rasen: ['#7cae14', ['baum', 'kuh', 'herbst', 'schaf', 'baum', 'huhn']], eis: ['#c5e4f5', ['baum', 'zwerg', 'stein', 'baum']], strand: ['#1fa4fa', ['ente']], bonbon: ['#f0b6c8', ['zwerg', 'gelb', 'schaf', 'herbst']], nacht: ['#ecc986', ['herbst', 'gelb', 'stein', 'kuh', 'herbst']] };
-const TIPS = [['wind', 'Wind: Er schiebt den Ball zur Seite, ziel dagegen an'], ['slopes', 'Schräge: Die Pfeile zeigen, wohin der Ball driftet'], ['spinners', 'Windmühle: Pass den richtigen Moment ab'], ['gum', 'Kaugummi klebt und bremst den nächsten Schlag'], ['jumps', 'Trampolin: Der Ball fliegt über Hindernisse am Boden'], ['magnets', 'Magnet: Er zieht rollende Bälle an'], ['ice', 'Eis: Der Ball schlittert weit'], ['pipes', 'Portal: Rein und woanders wieder raus'], ['boosts', 'Turbofeld: Es schiebt den Ball an'], ['sand', 'Sand: Hier wird der Ball langsam']];
+const TIPS = [['slopes', 'Pfeilfeld: Es trägt den Ball in Pfeilrichtung, bis er wieder herunter ist'], ['spinners', 'Windmühle: Pass den richtigen Moment ab'], ['gum', 'Kaugummi klebt und bremst den nächsten Schlag'], ['jumps', 'Trampolin: Der Ball fliegt über Hindernisse am Boden'], ['magnets', 'Magnet: Er zieht rollende Bälle an'], ['ice', 'Eis: Der Ball schlittert weit'], ['pipes', 'Portal: Rein und woanders wieder raus'], ['boosts', 'Turbofeld: Es schiebt den Ball an'], ['sand', 'Sand: Hier wird der Ball langsam']];
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
@@ -269,7 +269,7 @@ export default class {
   live(c, l) {
     c.save(); poly(c, l.outline); c.clip();
     const arrows = (z, col, v, g = 1) => { c.save(); zone(c, z); c.clip(); c.strokeStyle = col; c.lineWidth = 2.6 * g; c.lineCap = 'butt'; c.lineJoin = 'miter'; const w = Math.atan2(z.ay, z.ax), off = (this.t * v) % 24, D = Math.hypot(z.w, z.h) / 2 + 24; c.translate(z.x + z.w / 2, z.y + z.h / 2); c.rotate(w); c.beginPath(); for (let x = Math.ceil(-D / 24) * 24 + off; x < D; x += 24) for (let y = Math.ceil(-D / 17) * 17; y <= D; y += 17) { c.moveTo(x - 6, y); c.lineTo(x + 5, y); c.moveTo(x + 1, y - 4.6); c.lineTo(x + 6, y); c.lineTo(x + 1, y + 4.6); } c.stroke(); c.restore(); }; // Pfeilteppich wie auf dem Rasen aufgemalt
-    for (const z of l.slopes || []) { arrows(z, PFEIL, z.wind ? 0 : 14); if (z.wind) this.wind(c, z); }
+    for (const z of l.slopes || []) { arrows(z, PFEIL, 34); if (z.wind) this.wind(c, z); }
     for (const z of l.boosts || []) arrows(z, '#ffe14a', 110, 1.25);
     for (const m of l.magnets || []) for (let q = 0; q < 3; q++) { const f = 1 - ((this.t * 0.5 + q / 3) % 1); c.strokeStyle = `rgba(255,170,170,${0.55 * (1 - f)})`; c.lineWidth = 2; c.beginPath(); c.arc(m.x, m.y, 16 + (m.r - 16) * f, 0, 7); c.stroke(); }
     (l.pipes || []).forEach((p, i) => [p.a, p.b].forEach(([x, y], k) => { // Portale: drehende Regenbogenringe, das zweite zeigt die Ausgangsrichtung

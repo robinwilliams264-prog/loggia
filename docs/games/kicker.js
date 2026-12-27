@@ -116,17 +116,24 @@ export default class {
   // Zielhilfe: hinten das Gummiband, vorne der Weg des Korkens bis zur ersten Berührung, danach gelb der Weg des Balls
   preview(c, v, opt) {
     const i = this.pick.i, s = newShot(this.view, i, v.vx, v.vy, opt), a = s.o[i], l = Math.hypot(v.vx, v.vy), p = l / MAX_V, ux = v.vx / l, uy = v.vy / l, x0 = a.x, y0 = a.y, lead = s.o.findIndex((o) => o.ball && (o.vx || o.vy)); // Ball liegt am Fuß
-    const own = [[x0 + ux * DR, y0 + uy * DR]], bl = s.o.map((o) => o.ball && [[o.x, o.y]]); let hit = lead >= 0 ? 1 : 0;
-    for (let n = 0; n < 260 && !s.over && !s.stuck; n++) {
-      stepShot(s);
-      if (!hit) { if (Math.hypot(a.x - x0, a.y - y0) > DR) own.push([a.x, a.y]); if (s.hit > 0) { hit = n + 1; own.end = [a.x, a.y]; } }
-      if (hit) { if (n - hit > 55) break; s.o.forEach((o, k) => { if (o.ball && (o.vx || o.vy)) bl[k].push([o.x, o.y]); }); }
+    // Gerade Linie bis zum ersten Kontakt, danach nur noch ein kurzer, verblassender Ansatz
+    const own = [[x0 + ux * DR, y0 + uy * DR]], b0 = lead >= 0 ? s.o[lead] : null, kurz = []; let ab = null, weg = 0, end = null;
+    const ansatz = (q) => { const l = ab.at(-1), d = Math.hypot(q[0] - l[0], q[1] - l[1]); ab.push(q); return (weg += d) > (b0 ? 28 : 44); };
+    for (let n = 0; n < 200 && !s.over; n++) {
+      stepShot(s); const m = b0 || a;
+      if (ab) { if (s.stuck || ansatz([m.x, m.y])) break; continue; }
+      if (!b0 && s.hit > 0) { end = [a.x, a.y]; s.o.forEach((o) => { if (o.ball && (o.vx || o.vy)) { const u = Math.hypot(o.vx, o.vy); kurz.push([o.x, o.y, o.vx / u, o.vy / u]); } }); break; }
+      if (Math.hypot(m.x - x0, m.y - y0) > DR) own.push([m.x, m.y]);
+      if (s.stuck || (b0 && s.hit > 0)) break;
+      if (s.wall > 0 || s.post > 0) { ab = [[m.x, m.y]]; end = [m.x, m.y]; }
     }
-    if (lead < 0) { aimLine(c, own, 'rgba(255,255,255,.9)', 2.4, false); if (own.end) { c.strokeStyle = '#fff'; c.fillStyle = 'rgba(255,255,255,.2)'; c.lineWidth = 2.5; c.beginPath(); c.arc(own.end[0], own.end[1], DR, 0, 7); c.fill(); c.stroke(); } }
-    bl.forEach((q) => { if (q && q.length > 3) aimLine(c, q, '#ffd23f', 3.4); });
+    aimLine(c, own, b0 ? '#ffd23f' : 'rgba(255,255,255,.9)', b0 ? 3.4 : 2.4, false);
+    if (end) { c.strokeStyle = '#fff'; c.fillStyle = 'rgba(255,255,255,.2)'; c.lineWidth = 2.5; c.beginPath(); c.arc(end[0], end[1], b0 ? BR : DR, 0, 7); c.fill(); c.stroke(); }
+    const blass = (q) => { c.lineCap = 'round'; c.lineWidth = 3; for (let k = 1; k < q.length; k++) { c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - k / q.length)})`; c.beginPath(); c.moveTo(...q[k - 1]); c.lineTo(...q[k]); c.stroke(); } };
+    if (ab) blass(ab);
+    for (const [x, y, nx, ny] of kurz) blass(Array.from({ length: 9 }, (_, k) => [x + nx * (BR + k * 3), y + ny * (BR + k * 3)]));
     const L = DR + 10 + (ARM - 10) * p, N = [-uy, ux]; c.fillStyle = '#fff'; c.save(); c.shadowColor = 'rgba(0,20,5,.5)'; c.shadowBlur = 5 * this.stage.k; c.beginPath(); // dicker weißer Pfeil: je länger, desto fester
     for (const [d, w] of [[DR - 3, 6], [L - 14, 6], [L - 14, 14.5], [L, 0], [L - 14, -14.5], [L - 14, -6], [DR - 3, -6]]) c.lineTo(x0 + ux * d + N[0] * w, y0 + uy * d + N[1] * w); c.closePath(); c.fill(); c.restore();
-    if (s.stuck) { const m = s.o[s.stuck.d]; c.strokeStyle = '#ffd23f'; c.lineWidth = 5; c.beginPath(); c.arc(m.x, m.y, DR + 7 + Math.sin(this.t * 9) * 1.5, 0, 7); c.stroke(); }
   }
   // Spielfigur: glänzende Scheibe im Trikot, einmal gemalt und dann kopiert
   puck(c, p, sel) { const z = sel ? 1.07 : 1; c.save(); c.scale(z, z); stamp(c, 'fig' + this.teams[p], 0, 0, 44, 44, (q) => trikot(q, this.teams[p], DR)); c.restore(); }

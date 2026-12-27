@@ -357,6 +357,16 @@ test('Zielen: Geschossen wird genau das, was zuletzt zu sehen war, und die Vorsc
     const r = GG.runWorld(l, b, 0, v[0], v[1], n * 50); assert.equal(r.n, w.n); if (!w.b[0].reset) assert.deepEqual([r.balls[0].x, r.balls[0].y], [w.b[0].x, w.b[0].y]);
   }
 });
+test('Minigolf: Auf Pfeilfeldern bleibt kein Ball liegen, an der Wand führt ein zweiter Streifen heraus', () => {
+  const on = (z, x, y) => x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h; let s = 11, n = 0, lang = 0; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (const l of GG.LEVELS) { const Z = [...(l.slopes || []), ...(l.boosts || [])]; for (const z of Z) for (let i = 0; i < 90; i++) {
+    const x = z.x + rnd() * z.w, y = z.y + rnd() * z.h; if (!GG.inPoly(l.outline, x, y) || (l.blocks || []).some((b) => GG.inPoly(b, x, y))) continue;
+    const v = i % 3 ? rnd() * 300 : 0, w = rnd() * 6.283, q = GG.newShot(x, y, Math.cos(w) * v, Math.sin(w) * v, i * 13); while (!q.over) GG.stepShot(l, q); n++;
+    if (q.n >= 2400) { lang++; continue; } if (!q.sunk && !q.reset) assert.ok(!Z.some((k) => on(k, q.x, q.y)), `${l.name}: liegt auf dem Feld ${q.x | 0},${q.y | 0}`);
+  } }
+  const w = GG.LEVELS.find((l) => l.name === 'Wäscheleine'), q = GG.newShot(200, 70, 0, 0, 0); while (!q.over) GG.stepShot(w, q); assert.ok(q.x > 260 && q.y > 150, `erst nach rechts, dann herunter: ${q.x | 0},${q.y | 0}`);
+  console.log('  Bälle auf Pfeilfeldern', n, 'bis zum Zeitlimit', lang); assert.ok(n > 1500 && lang < n * 0.01);
+});
 test('Minigolf: jede Runde hat lange Bahnen, höchstens so viele Schläge wie erlaubt', () => {
   for (const [m, k] of [['3-leicht', 1], ['3-mittel', 1], ['3-schwer', 2], ['5-leicht', 2], ['5-mittel', 2], ['5-schwer', 3]]) for (let i = 0; i < 30; i++) { const { g } = mk(Golf, { mode: m }); assert.equal(g.holes.length, +m[0]); assert.equal(new Set(g.holes).size, +m[0]); assert.equal(g.holes.filter((h) => GG.LEVELS[h].long).length, k, m); g.stop(); clearTimeout(g.adv); }
   for (const l of GG.LEVELS) { assert.ok(l.max >= l.par + 4 && l.max <= GG.MAX_STROKES, l.name); assert.ok(GG.inPoly(l.outline, ...l.tee) && GG.inPoly(l.outline, ...l.hole), l.name); assert.ok(l.outline.every(([x, y]) => x > 12 && x < l.w - 12 && y > 12 && y < l.h - 12), l.name + ' ragt heraus'); }
