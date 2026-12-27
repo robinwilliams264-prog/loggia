@@ -5,16 +5,25 @@ export const KW = 340, KH = 540, GOAL_W = 116, DR = 19, BR = 11, MAX_V = 1000, D
 export const KICKER_GROUPS = [{ label: 'Tore zum Sieg', opts: { 1: '1', 2: '2', 3: '3', 5: '5', 7: '7' } }, { label: 'Pässe pro Zug', opts: { 0: 'keine', 1: '1', 2: '2', 3: '3' } }, { label: 'Bälle', opts: { 1: '1', 2: '2' } }];
 export const KICKER_MODES = {};
 for (const g of [1, 2, 3, 5, 7]) for (const p of [0, 1, 2, 3]) for (const b of [1, 2]) KICKER_MODES[`${g}-${p}-${b}`] = { goals: g, passes: p, balls: b, secs: 20, shots: 20 + g * 15,
-  label: `Bis ${g}, ${p === 1 ? '1 Pass' : (p || 'keine') + ' Pässe'}${b > 1 ? ', 2 Bälle' : ''}`, info: p ? `Triff einen Mitspieler: Der Ball klebt an ihm und du bist noch mal dran, bis zu ${p}-mal pro Zug.` : 'Ein Schuss pro Zug, dann ist die Gegenseite dran.' };
+  label: `Bis ${g}, ${p === 1 ? '1 Pass' : (p || 'keine') + ' Pässe'}${b > 1 ? ', 2 Bälle' : ''}`, info: p ? `Triff einen Mitspieler: Er stellt sich hinter den Ball und du bist noch mal dran, bis zu ${p}-mal pro Zug.` : 'Ein Schuss pro Zug, dann ist die Gegenseite dran.' };
 export const EXTRA = 16; // Züge im Golden Goal
-// Aufstellungen: [Abstand zur Mitte, Abstand zur eigenen Torlinie]
-export const FORMS = {
-  zwei: { label: '2-2', at: [[0, 32], [-75, 110], [75, 110], [-70, 205], [70, 205]] },
-  mauer: { label: 'Mauer', at: [[0, 30], [-88, 92], [0, 102], [88, 92], [0, 200]] },
-  sturm: { label: 'Sturm', at: [[0, 32], [0, 112], [-100, 208], [0, 200], [100, 208]] },
+// Aufstellungen: [Abstand zur Mitte, Abstand zur eigenen Torlinie]. Angriff gilt beim eigenen Anstoß, Abwehr beim fremden.
+export const ATTACK = {
+  sturm: { label: 'Dreizack', at: [[0, 32], [0, 112], [-100, 208], [0, 200], [100, 208]] },
   raute: { label: 'Raute', at: [[0, 32], [0, 105], [-90, 155], [90, 155], [0, 212]] },
-  zange: { label: 'Zange', at: [[-34, 40], [34, 40], [-120, 150], [120, 150], [0, 200]] },
+  fluegel: { label: 'Flügel', at: [[0, 32], [-52, 112], [52, 112], [-124, 212], [124, 212]] },
+  zwei: { label: 'Doppelpaar', at: [[0, 32], [-75, 110], [75, 110], [-70, 205], [70, 205]] },
 };
+export const DEFENSE = {
+  mauer: { label: 'Mauer', at: [[0, 30], [-88, 92], [0, 102], [88, 92], [0, 200]] },
+  kette: { label: 'Viererkette', at: [[0, 28], [-111, 92], [-37, 82], [37, 82], [111, 92]] },
+  zange: { label: 'Zange', at: [[-34, 40], [34, 40], [-120, 150], [120, 150], [0, 200]] },
+  riegel: { label: 'Riegel', at: [[-42, 32], [42, 32], [0, 88], [-72, 152], [72, 152]] },
+};
+export const FORMS = { ...ATTACK, ...DEFENSE };
+export const FORM0 = ['sturm', 'mauer'];
+// Wahl vom Tisch prüfen: [Angriff, Abwehr], sonst undefined
+export const cleanForm = (f) => (Array.isArray(f) && f.length === 2 && f.every((k) => typeof k === 'string') && Object.hasOwn(ATTACK, f[0]) && Object.hasOwn(DEFENSE, f[1]) ? [f[0], f[1]] : undefined);
 // Reihenfolge: 0–4 Seite 0 (Tor unten), 5–9 Seite 1 (Tor oben), danach Bälle
 export function kickoff(forms, balls = 1) {
   const o = [];
@@ -27,9 +36,9 @@ export function newShot(pos, i, vx, vy, opt = {}) {
   const s = { o: pos.map(([x, y], k) => ({ x, y, vx: 0, vy: 0, r: k < 10 ? DR : BR, m: k < 10 ? 1 : 0.45, ball: k >= 10 })), n: 0, goal: -1, over: false, hit: 0, wall: 0, i, pass: !!opt.pass, ok: {}, stuck: null };
   const a = s.o[i], h = opt.hold;
   a.vx = vx; a.vy = vy;
-  if (h && h.d === i) { // Ball am Fuß dreht sich in Schussrichtung
-    const v = Math.sqrt(vx * vx + vy * vy) || 1, b = s.o[h.b], q = (z, m) => (z < BR ? BR : z > m - BR ? m - BR : z);
-    b.x = q(a.x + vx / v * (DR + BR), KW); b.y = q(a.y + vy / v * (DR + BR), KH);
+  if (h && h.d === i) { // angespielt: Der Ball bleibt liegen und geht genau dorthin, wohin gezielt wird
+    const b = s.o[h.b], dx = b.x - a.x, dy = b.y - a.y;
+    if (dx * vx + dy * vy >= -1.5 * Math.sqrt(vx * vx + vy * vy)) { b.vx = vx * 1.31; b.vy = vy * 1.31; a.vx = vx * 0.41; a.vy = vy * 0.41; s.ok[h.b] = true; }
   }
   return s;
 }
@@ -86,14 +95,31 @@ export function stepShot(s) {
   if (!moving || s.n >= MAX_TICKS) s.over = true;
 }
 export const posOf = (s) => s.o.map((a) => [Math.round(a.x * 100) / 100, Math.round(a.y * 100) / 100]);
-export function run(pos, i, vx, vy, opt) { const s = newShot(pos, i, vx, vy, opt); while (!s.over) stepShot(s); return { ticks: s.n, goal: s.goal, pos: posOf(s), stuck: s.goal < 0 ? s.stuck : null }; }
+// Drehungen um 0, ±15, ±30 … ±90 Grad als feste Zahlen [cos, sin]
+const TURNS = [[1, 0], [0.966, 0.259], [0.966, -0.259], [0.866, 0.5], [0.866, -0.5], [0.707, 0.707], [0.707, -0.707], [0.5, 0.866], [0.5, -0.866], [0.259, 0.966], [0.259, -0.966], [0, 1], [0, -1]];
+// Nach einem Pass stellt sich der Angespielte von selbst hinter den Ball, Blick zum gegnerischen Tor.
+export function behind(pos, { d, b }) {
+  const p = pos.map((q) => [...q]), D = DR + BR + 1, lim = (v, r, m) => (v < r ? r : v > m - r ? m - r : v);
+  const bx = lim(p[b][0], BR, KW), by = lim(p[b][1], BR, KH), gx = KW / 2 - bx, gy = (d < 5 ? 0 : KH) - by, l = Math.sqrt(gx * gx + gy * gy) || 1;
+  const near = (x, y, r, skip) => p.some(([u, v], k) => k !== d && k !== skip && (u - x) * (u - x) + (v - y) * (v - y) < (r + (k < 10 ? DR : BR)) * (r + (k < 10 ? DR : BR)));
+  let to = null;
+  // erst genau dahinter, sonst rückt der Ball etwas nach vorn (der Passgeber steht oft im Weg), zuletzt schräg oder seitlich
+  const test = (list, far) => { for (let f = 0; f <= far && !to; f += 6) for (const [c, s] of list) {
+    const nx = (gx * c - gy * s) / l, ny = (gx * s + gy * c) / l, x = lim(bx + nx * (f - D), DR, KW), y = lim(by + ny * (f - D), DR, KH), u = x + nx * D, v = y + ny * D;
+    if (u >= BR && u <= KW - BR && v >= BR && v <= KH - BR && !near(x, y, DR, b) && (!f || !near(u, v, BR, b))) { to = [x, y, u, v]; return; }
+  } };
+  test(TURNS.slice(0, 7), 54); test(TURNS, 54);
+  if (to) { const q = to.map((v) => Math.round(v * 100) / 100); p[d] = [q[0], q[1]]; p[b] = [q[2], q[3]]; }
+  return p;
+}
+export function run(pos, i, vx, vy, opt) { const s = newShot(pos, i, vx, vy, opt); while (!s.over) stepShot(s); const stuck = s.goal < 0 ? s.stuck : null, q = posOf(s); return { ticks: s.n, goal: s.goal, pos: stuck ? behind(q, stuck) : q, stuck }; }
 // Übungsgegner: probiert Schüsse durch, nimmt den besten und zielt dann etwas ungenau.
 export function botShot(pos, p, opt = {}, rnd = Math.random) {
   let best = null;
   const gy = p ? KH : 0;
   for (let i = p * 5; i < p * 5 + 5; i++) for (let n = 0; n < 15; n++) {
     const [bx, by] = pos[10 + (n % (pos.length - 10))], tx = KW / 2 + (n % 3 - 1) * 36, gx = tx - bx, gyy = gy - by, gl = Math.sqrt(gx * gx + gyy * gyy) || 1;
-    const own = opt.hold?.d === i, x = (own ? tx + (n - 7) * 9 : bx - gx / gl * (DR + BR) * (n < 12 ? 1 : 0)) - pos[i][0], y = (own ? gy : by - gyy / gl * (DR + BR) * (n < 12 ? 1 : 0)) - pos[i][1], l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
+    const own = opt.hold?.d === i, x = (own ? tx + (n - 7) * 9 - bx : bx - gx / gl * (DR + BR) * (n < 12 ? 1 : 0) - pos[i][0]), y = (own ? gy - by : by - gyy / gl * (DR + BR) * (n < 12 ? 1 : 0) - pos[i][1]), l = Math.sqrt(x * x + y * y) || 1, v = n % 2 ? MAX_V : 700;
     const r = run(pos, i, x / l * v, y / l * v, opt), b = r.pos[10], adv = p ? b[1] : KH - b[1];
     const val = (r.goal === p ? 2000 : r.goal >= 0 ? -2000 : adv + (r.stuck ? 160 : 0)) + rnd() * 60;
     if (!best || val > best.val) best = { val, i, vx: x / l * v, vy: y / l * v };

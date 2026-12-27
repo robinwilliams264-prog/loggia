@@ -2,6 +2,7 @@ import { h, cap, capSVG, avatarSVG, COLORS, euro, euroShort, toast, fx, prefs, s
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
 import { FIGS, FIG_KEYS, figOf } from './figs.js';
+import { ATTACK, DEFENSE, FORM0, cleanForm } from './shared/kicker.js';
 import haus from './games/haus.js'; import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
 import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
 const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo, haus };
@@ -208,6 +209,13 @@ async function share(url, text) {
   try { if (navigator.share) { await navigator.share({ title: 'Loggia', text, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { prompt('Link zum Kopieren:', url); }
 }
+// Tischfußball: Aufstellung für Angriff und Abwehr, vor dem Spiel gewählt und dann fest
+const form = () => cleanForm((mem.form || '').split(',')) || FORM0;
+function formCard() {
+  const pitch = (f, atk) => `<svg viewBox="0 0 100 82" aria-hidden="true"><rect x="1" y="1" width="98" height="80" rx="7" fill="#2f8f55"/><path d="M1 21h98M1 61h98" stroke="#fff" stroke-width="20" opacity=".07"/><g fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"><path d="M4 6h92M30 81V60h40v21"/><path d="M36 6a14 14 0 0 0 28 0"/></g><path d="M34 80h32" stroke="#fff" stroke-width="3.4"/>${f.at.map(([x, y]) => `<circle cx="${(50 + x * 0.29).toFixed(1)}" cy="${(80 - y * 0.29).toFixed(1)}" r="5.6" fill="${atk ? '#f5b82e' : '#5b8def'}" stroke="#fff" stroke-width="1.6"/>`).join('')}<circle cx="50" cy="6" r="3.6" fill="#fff" stroke="#2a1f3d" stroke-width="1.3"/></svg>`;
+  const row = (w, title, sub, all) => { const box = h('div', { class: 'forms', role: 'group', 'aria-label': title }, Object.entries(all).map(([k, f]) => h('button', { 'data-k': k, 'aria-pressed': String(form()[w] === k), onclick: () => { const q = form(); q[w] = k; mem.form = q.join(); fx('tap'); for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); } }, h('span', { svg: pitch(f, !w) }), h('b', {}, f.label)))); return [h('h3', {}, title), h('p', { class: 'mut fsub' }, sub), box]; };
+  return h('div', { class: 'fcard' }, row(0, 'Angriff', 'So stehen deine Korken, wenn du anstößt.', ATTACK), row(1, 'Verteidigung', 'So stehen sie, wenn die Gegenseite anstößt.', DEFENSE), h('p', { class: 'mut fsub' }, 'Beides gilt für das ganze Spiel und lässt sich danach nicht mehr ändern.'));
+}
 function sheet(game) {
   fx('tap');
   const m = META[game], last = JSON.parse(mem['last_' + game] || '{}'); let mo = m.modes[last.mode] ? last.mode : m.def, stake = last.stake ?? 0;
@@ -219,12 +227,12 @@ function sheet(game) {
   });
   const caps = h('div', { class: 'stakes' }, presets.map((c) => h('button', { 'data-c': c, 'aria-label': c ? euroShort(c) : 'ohne Einsatz', onclick: () => { stake = c; own.value = ''; fx('tap'); upd(); }, svg: capSVG(c ? 'gelb' : 'tuerkis', c ? (c < 100 ? c + 'ct' : c / 100 + '€') : '0', 58) })));
   const own = h('input', { inputmode: 'decimal', placeholder: 'eigener Betrag', 'aria-label': 'Eigener Betrag in Euro', value: stake && !presets.includes(stake) ? (stake / 100).toFixed(2).replace('.', ',') : '', oninput: () => { const t = own.value.trim().replace(',', '.'); stake = t === '' ? 0 : /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(+t * 100) : NaN; upd(); } });
-  const openB = h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake }); send({ t: 'open', game, mode: mo, stake }); d.close(); } });
+  const openB = h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake }); send({ t: 'open', game, mode: mo, stake, form: form() }); d.close(); } });
   const err = h('p', { class: 'warn', hidden: true });
   const d = h('dialog', { class: 'sheet', style: `--c:${m.bg}`, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
     h('div', { class: 'in' }, h('div', { class: 'head', style: `color:${m.fg}` }, h('span', { class: 'art', svg: m.art }), h('h2', {}, m.name)),
-      h('p', {}, m.how), groups.map(({ seg, g }) => [h('h3', {}, g.label), seg]).flat(), info, h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
-      h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
+      h('p', {}, m.how), groups.map(({ seg, g }) => [h('h3', {}, g.label), seg]).flat(), info, game === 'kicker' && formCard(), h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
+      h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true, form: form() }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
   function upd() {
     groups.forEach(({ seg }, n) => { for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.k === (m.groups ? mo.split('-')[n] : mo))); });
     for (const b of caps.children) b.setAttribute('aria-pressed', String(+b.dataset.c === stake && !own.value));
@@ -247,7 +255,8 @@ function roomView() {
         Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
       empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}&f=${S.key}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
-      h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { const lim = +mem.limit || 0, day = user(S.me).today || 0; if (!me?.ready && lim && r.stake && day - r.stake < -lim) { toast(`Dein Limit für heute Abend sind ${euro(lim)}. Im Profil kannst du es ändern.`); return; } fx('tap'); send({ t: 'ready', on: !me?.ready }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
+      r.game === 'kicker' && (me?.ready ? h('p', { class: 'mut mid' }, `Deine Aufstellung: Angriff ${ATTACK[form()[0]].label}, Verteidigung ${DEFENSE[form()[1]].label}`) : formCard()),
+      h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { const lim = +mem.limit || 0, day = user(S.me).today || 0; if (!me?.ready && lim && r.stake && day - r.stake < -lim) { toast(`Dein Limit für heute Abend sind ${euro(lim)}. Im Profil kannst du es ändern.`); return; } fx('tap'); send({ t: 'ready', on: !me?.ready, form: form() }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
       team && host && !empty && h('button', { class: 'sec', onclick: () => { fx('tap'); send({ t: 'swap' }); } }, 'Teams tauschen'),
       r.min > 2 && empty > 0 && h('p', { class: 'mut mid' }, `Für dieses Spiel braucht ihr ${r.min} Leute.`),
       r.max > 2 && host && h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, 'Losspielen'),
@@ -311,7 +320,7 @@ function showResult(m) {
       h('h1', {}, title), h('p', {}, m.cancelled ? 'Niemand zahlt etwas.' : solo && !bot ? `${m.scores[i]} ${m.game === 'golf' ? 'Schläge' : 'Punkte'}` : draw ? 'Jeder behält seinen Einsatz.' : m.reason === 'aufgegeben' && won ? 'Die Gegenseite hat aufgegeben.' : `${bot ? (won ? (m.winners.length > 1 ? 'Dein Team' : 'Du') : m.winners.length > 1 ? 'Das andere Team' : m.uids.length > 2 ? `Computer ${m.winSeats?.[0] ?? ''}`.trim() : 'Der Übungsgegner') : won && m.winners.length === 1 ? 'Du' : names}: ${m.reason}.`),
       m.scores && m.uids.length > 1 && h('ul', { class: 'scores' }, m.uids.map((u, k) => h('li', { class: (m.winSeats || []).includes(k) && !draw ? 'top1' : '' }, S.game?.look?.[k] && avatar(...S.game.look[k], 34), h('span', { class: 'grow' }, u === 'bot' ? (m.uids.length > 2 ? `Computer ${k}` : 'Übungsgegner') : user(u).name), h('b', {}, m.scores[k])))),
       pay,
-      h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
+      h('button', { class: 'pri', onclick: () => { closeGame(); if (solo) send({ t: 'open', game: m.game, mode: S.lastMode, solo: true, form: form() }); else renderAll(); } }, solo ? 'Nochmal' : S.room ? 'Revanche' : 'Weiter'),
       h('button', { class: 'sec', onclick: () => { closeGame(); send({ t: 'leave' }); S.room = null; renderAll(); } }, 'Zurück zur Loggia')));
   S.result = { update() {
     if (!m.stake || !cents) return;

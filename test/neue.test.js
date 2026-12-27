@@ -86,8 +86,9 @@ test('Rampe: Bonus bleibt bis zum Treffer, in Runde 3 zwei verschiedene', () => 
 const mk = (T, x) => { const ev = [], res = []; return { ev, res, g: new T({ n: 2, bot: -1, first: 0, emit: (d) => ev.push(structuredClone(d)), finish: (r) => res.push(r), ...x }) }; };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 test('Tischfußball: nur eigene Korken, nur am Zug, zwei Aufstellungen, genau ein Ergebnis', async () => {
-  const { ev, res, g } = mk(Kicker, { mode: '5-0-2' });
-  g.input(1, { k: 'form', w: 1, f: 'sturm' }); assert.deepEqual(g.pos, kickoff(['zwei', 'sturm'], 2)); g.input(1, { k: 'form', w: 1, f: '__proto__' }); g.input(1, { k: 'form', w: 7, f: 'zwei' }); assert.deepEqual(g.forms[1], ['zwei', 'sturm']);
+  const { ev, res, g } = mk(Kicker, { mode: '5-0-2', picks: [['raute', 'kette'], ['mauer', '__proto__']] });
+  assert.deepEqual(g.forms, [['raute', 'kette'], KK.FORM0]); assert.deepEqual(g.pos, kickoff(['raute', 'mauer'], 2)); // Unsinn vom Handy: Standard
+  g.input(0, { k: 'form', w: 0, f: 'sturm' }); assert.deepEqual(g.forms[0], ['raute', 'kette'], 'im Spiel nicht mehr zu ändern'); assert.equal(ev.length, 0);
   for (const bad of [[1, 5, 0, 300], [0, 5, 0, -300], [0, 3, 0, -5000], [0, 3, 1000, 1000], [0, 3, 0.5, 1], [0, 'x', 0, 1]]) g.input(bad[0], { k: 'shot', i: bad[1], vx: bad[2], vy: bad[3] });
   assert.equal(g.shots, 0);
   g.input(0, { k: 'shot', i: 0, vx: 100, vy: 0 }); assert.equal(g.shots, 1); assert.equal(g.turn, 1);
@@ -96,11 +97,11 @@ test('Tischfußball: nur eigene Korken, nur am Zug, zwei Aufstellungen, genau ei
   g.input(0, { k: 'shot', i: 3, vx: 0, vy: -900 }); assert.equal(ev.at(-1).goal, 0); assert.equal(ev.at(-1).turn, -1);
   g.forfeit(0); await nap(50); assert.equal(res.length, 1); assert.deepEqual(res[0].winners, [0]); assert.ok(JSON.stringify(ev.at(-1)).length < 2000);
 });
-test('Tischfußball: Pass klebt am Mitspieler, gleiche Seite noch mal, dann ist Schluss', () => {
+test('Tischfußball: Angespielter stellt sich hinter den Ball, gleiche Seite noch mal, dann ist Schluss', () => {
   const set = () => [[60, 500], [100, 500], [240, 500], [170, 400], [170, 250], [30, 40], [70, 40], [270, 40], [310, 40], [310, 90], [170, 360]];
   const { ev, g } = mk(Kicker, { mode: '3-1-1' }); g.pos = set();
   g.input(0, { k: 'shot', i: 3, vx: 0, vy: -700 });
-  assert.deepEqual(g.hold, { d: 4, b: 10 }); assert.equal(g.turn, 0); assert.equal(g.passes, 0); assert.equal(g.shots, 0); assert.ok(Math.hypot(g.pos[10][0] - g.pos[4][0], g.pos[10][1] - g.pos[4][1]) < 32);
+  assert.deepEqual(g.hold, { d: 4, b: 10 }); assert.equal(g.turn, 0); assert.equal(g.passes, 0); assert.equal(g.shots, 0); assert.ok(Math.hypot(g.pos[10][0] - g.pos[4][0], g.pos[10][1] - g.pos[4][1]) < 32 && g.pos[10][1] < g.pos[4][1] - 20, 'steht dahinter');
   g.busy = 0; g.input(0, { k: 'shot', i: 4, vx: 0, vy: -900 }); // Ball geht dorthin, wohin gezielt wird
   assert.equal(ev.at(-1).goal, 0); assert.deepEqual(g.score, [1, 0]); assert.equal(g.turn, 1); assert.equal(g.passes, 1); assert.equal(g.hold, null); g.stop();
   const z = mk(Kicker, { mode: '3-0-1' }).g; z.pos = set(); z.input(0, { k: 'shot', i: 3, vx: 0, vy: -700 }); assert.equal(z.hold, null); assert.equal(z.turn, 1); z.stop();
@@ -290,4 +291,34 @@ test('Rampe und Becher: Ringe und Ränder entscheiden, alles bleibt wiederholbar
   let ring = 0; for (let a = -1000; a <= 1000; a += 37) for (let p = 0; p <= 1000; p += 13) { const l = land({ a, p }); assert.deepEqual(l, land({ a, p })); assert.ok(throwMs(l) < 4000 && l.path.every(([x, y]) => Math.abs(x) <= 100 && y <= 260 && y > -20), `${a} ${p}`); if (l.hits.length) ring++; } assert.ok(ring > 100);
   assert.ok(land({ a: 0, p: 1000 }).pts <= 10); // viel zu fest
   const c = C.rack(6), n = { sauber: 0, rand: 0, tisch: 0, raus: 0 }; for (let a = -600; a <= 600; a += 11) for (let p = 200; p <= 900; p += 7) { const l = C.toss(c, { a, p }); assert.ok(l.hit < c.length); if (l.hit >= 0) n[l.table ? 'tisch' : l.rim >= 0 ? 'rand' : 'sauber']++; else if (l.rim >= 0) n.raus++; } console.log('  Becher', JSON.stringify(n)); assert.ok(Object.values(n).every((v) => v > 0) && n.sauber > n.rand);
+});
+test('Tischfußball: vier Aufstellungen je Seite, nichts überlappt, Angespielter steht hinter dem Ball', () => {
+  assert.equal(Object.keys(KK.ATTACK).length, 4); assert.equal(Object.keys(KK.DEFENSE).length, 4);
+  for (const f of [null, 'x', ['sturm'], ['mauer', 'sturm'], ['constructor', 'mauer'], [['sturm'], 'mauer']]) assert.equal(KK.cleanForm(f), undefined);
+  for (const a of Object.keys(KK.FORMS)) for (const b of Object.keys(KK.FORMS)) { const p = kickoff([a, b], 2); p.forEach(([x, y], i) => p.forEach(([u, v], k) => { if (k > i) assert.ok(Math.hypot(x - u, y - v) >= (i < 10 ? KK.DR : KK.BR) + (k < 10 ? KK.DR : KK.BR), `${a} ${b} ${i} ${k}`); })); }
+  let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; let passes = 0, back = 0;
+  for (let n = 0; n < 4000; n++) {
+    const pos = kickoff([Object.keys(KK.FORMS)[n % 8], Object.keys(KK.FORMS)[(n >> 3) % 8]]), side = n % 2; pos[10] = [20 + rnd() * 300, 20 + rnd() * 500];
+    const i = side * 5 + Math.floor(rnd() * 5), dx = pos[10][0] - pos[i][0], dy = pos[10][1] - pos[i][1], l = Math.hypot(dx, dy) || 1, r = KK.run(pos, i, Math.trunc(dx / l * 900), Math.trunc(dy / l * 900), { pass: true });
+    if (!r.stuck) continue; passes++;
+    const [x, y] = r.pos[r.stuck.d], [u, v] = r.pos[r.stuck.b]; assert.ok(x >= KK.DR && x <= KK.KW - KK.DR && y >= KK.DR && y <= KK.KH - KK.DR && u >= KK.BR && u <= KK.KW - KK.BR && v >= KK.BR && v <= KK.KH - KK.BR);
+    const zum = (KK.KW / 2 - u) * (u - x) + ((side ? KK.KH : 0) - v) * (v - y); if (zum >= 0.7 * Math.hypot(KK.KW / 2 - u, (side ? KK.KH : 0) - v) * Math.hypot(u - x, v - y)) back++; // Ball liegt Richtung Tor
+    if (Math.hypot(u - x, v - y) < 32) { const q = KK.newShot(r.pos, r.stuck.d, (u - x) * 20, (v - y) * 20, { hold: r.stuck }); assert.equal(q.o[r.stuck.b].x, u); assert.equal(q.o[r.stuck.b].y, v); assert.ok(q.o[r.stuck.b].vx * (u - x) + q.o[r.stuck.b].vy * (v - y) > 0); }
+  }
+  console.log('  Pässe', passes, 'dahinter', back); assert.ok(passes > 50 && back >= passes * 0.98);
+});
+test('Ludo: alle im Häuschen heißt drei Versuche, 1 und 6 bringen raus', () => {
+  const { ev, g } = mk(Ludo, { mode: 'einzeln-lang-stern' }), go = (n) => { clearTimeout(g.timer); g.busy = 0; g.dice = () => n; g.input(g.turn, { k: 'roll' }); };
+  assert.equal(g.state().left, 3); go(3); assert.equal(g.turn, 0); assert.ok(ev.at(-1).again); assert.equal(ev.at(-1).left, 2); go(4); assert.equal(g.turn, 0); go(5); assert.equal(g.turn, 1); assert.ok(!ev.at(-1).again);
+  go(2); go(1); assert.equal(g.r, 1); assert.equal(g.opts[0].to, 0); g.busy = 0; g.input(1, { k: 'move', o: 1, i: 0 }); assert.equal(g.pos[1][0], 0); assert.equal(g.turn, 0);
+  g.pos[0] = [56, -1, -1, -1]; g.fresh(); go(2); assert.equal(g.turn, 0, 'einer im Ziel, Rest im Haus'); g.pos[0] = [10, -1, -1, -1]; g.fresh(); go(2); assert.equal(g.r, 2);
+  g.pos[0] = [54, -1, -1, -1]; g.turn = 0; g.fresh(); go(5); assert.equal(g.turn, 1, 'einer steht noch draußen: nur ein Wurf'); g.stop();
+});
+test('Zielen: Geschossen wird genau das, was zuletzt zu sehen war, und die Vorschau trifft den Endpunkt', () => {
+  const q = new Pull({ id: 1, x: 200, y: 200, t: 0 }, 175, 1.35); for (let i = 1; i <= 12; i++) q.move({ id: 1, x: 200 - i * 3, y: 200 + i * 8, t: i * 16 });
+  const seen = q.look(); q.move({ id: 1, x: 150, y: 312, t: 200 }); assert.deepEqual(q.end({ id: 1, x: 150, y: 312, t: 203 }), seen);
+  for (let n = 0; n < GG.LEVELS.length; n++) { // Vorschau und Server rechnen denselben Weg
+    const l = GG.LEVELS[n], b = [{ x: 0, y: 0, on: false, done: false }], v = [((n * 97) % 500) - 250, -300 + ((n * 31) % 120)], w = GG.newWorld(l, b, 0, v[0], v[1], n * 50); while (!w.over) GG.stepWorld(w);
+    const r = GG.runWorld(l, b, 0, v[0], v[1], n * 50); assert.equal(r.n, w.n); if (!w.b[0].reset) assert.deepEqual([r.balls[0].x, r.balls[0].y], [w.b[0].x, w.b[0].y]);
+  }
 });

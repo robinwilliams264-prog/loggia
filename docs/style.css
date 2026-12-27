@@ -108,8 +108,6 @@ dialog { border: 0; padding: 0; color: var(--ink); background: var(--bg); } dial
 .game { background: radial-gradient(120% 60% at 50% 0, #6a4384, #35264f 55%, #1f1630); }
 .charge { position: relative; overflow: hidden; } .charge::before { content: ''; position: absolute; inset: 0; background: #ff7a4d; transform: scaleX(var(--p, 0)); transform-origin: left; mix-blend-mode: multiply; } .joker.on { background: #ff9d5c; } .big:disabled { opacity: .45; } .big { box-shadow: inset 0 -4px 0 rgba(120,60,0,.25); }
 @media (prefers-reduced-motion: reduce) { .bulb { animation: none; } }
-.forms { width: 100%; min-width: 0; } .forms > span { display: block; font-size: 13px; opacity: .85; margin-bottom: 6px; text-align: center; } .forms .chipsel { margin: 0; padding: 0; justify-content: safe center; } .forms .chipsel button { background: rgba(255,255,255,.16); color: #fff; padding: 8px 13px; } .forms .chipsel [aria-pressed=true] { background: var(--gelb); color: var(--ink); }
-.ftabs { display: flex; align-items: center; justify-content: center; gap: 4px; margin-bottom: 6px; font-size: 13px; } .ftabs span { opacity: .8; } .ftabs button { min-height: 44px; margin: -6px 0; padding: 4px 8px; color: #fff; opacity: .7; font-weight: 700; border-radius: 10px; } .ftabs [aria-pressed=true] { opacity: 1; color: var(--gelb); text-decoration: underline; text-underline-offset: 4px; }
 .cmd { width: 100%; display: grid; gap: 8px; } .acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .acts button { min-height: 58px; border-radius: 14px; background: rgba(255,255,255,.14); color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; padding: 6px 2px; } .acts [aria-pressed=true] { background: #fff; color: var(--ink); } .cmd .picks button { min-height: 50px; padding: 6px; } .cmd .big { min-height: 52px; }
 .cmd.zu { visibility: hidden; }
 .tm { display: block; font-weight: 600; opacity: .7; }
@@ -144,3 +142,5 @@ dialog { border: 0; padding: 0; color: var(--ink); background: var(--bg); } dial
 .ask .mid { display: flex; justify-content: center; }
 #inv { margin-top: 18px; } #inv .pay, .inviting { flex-wrap: nowrap; } #inv .pay .sm, .inviting .sm { flex: none; } #inv .pay .grow, .inviting .grow { flex: 1; }
 nav button { position: relative; padding: 0 2px; } nav [data-dot]::after { position: absolute; top: 7px; right: 7px; margin: 0; }
+.fcard { width: 100%; } .fsub { margin: 0 0 8px; font-size: 14px; } .forms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.forms button { padding: 5px 5px 7px; border-radius: 14px; background: #fff; color: var(--ink); min-height: 44px; } .forms svg { display: block; width: 100%; height: auto; } .forms b { display: block; font-size: 12px; margin-top: 5px; line-height: 1.15; } .forms [aria-pressed=true] { background: var(--ink); color: #fff; box-shadow: 0 0 0 3px var(--gelb); }

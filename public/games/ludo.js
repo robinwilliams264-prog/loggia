@@ -30,7 +30,7 @@ export default class {
   apply(d) {
     this.pos = d.pos; this.turn = d.turn; this.r = d.r; this.opts = d.opts; this.out = d.out; this.setTurn(d.turn); this.setTimer(d.deadline); this.setScores(d.pos.map((_, p) => `${teamHome(this.m, d.pos, p)}/${this.m.need}`));
     const me = d.turn === this.seat, pal = this.m.team && !me && mate(this.m, this.seat) === d.turn;
-    this.status(d.turn < 0 ? '' : me ? (d.r ? (d.opts.length === 1 ? '' : 'Welcher Korken soll ziehen?') : 'Du bist dran: Tipp auf den Würfel') : `${this.names[d.turn]}${pal ? ' (dein Partner)' : ''} ist dran`);
+    this.status(d.turn < 0 ? '' : me ? (d.r ? (d.opts.length === 1 ? '' : 'Welcher Korken soll ziehen?') : d.left ? `Du bist dran: ${d.left === 3 ? 'drei Versuche' : d.left === 2 ? 'noch zwei Versuche' : 'letzter Versuch'} für 6 oder 1` : 'Du bist dran: Tipp auf den Würfel') : `${this.names[d.turn]}${pal ? ' (dein Partner)' : ''} ist dran`);
   }
   on(d) {
     if (this.an?.d.guess && d.k === 'move' && d.p === this.seat) { this.an.d = d; return; }
@@ -90,9 +90,9 @@ export default class {
       if ((w.wait || u < 1) && n !== w.n) { w.n = n; this.face = 1 + ((this.face + 1 + Math.floor(Math.random() * 4)) % 6); fx('bounce', 0.4); }
       if (w.wait) { ang = w.t * 11; up = 14 + Math.sin(w.t * 16) * 8; } else if (u < 1) { ang = (1 - u) * 9; up = Math.abs(Math.cos(u * 7.8)) * 34 * (1 - u); x += Math.sin(u * 5) * 26 * (1 - u); }
       else {
-        if (!w.land) { w.land = true; this.face = w.d.n; fx('clack', w.d.n === 6 ? 1 : 0.7); if (w.d.n === 6) this.sp.add(180, TY, 22, ['#ffd23f', '#fff'], 150); if (w.d.lost) this.txt = { t: 0, s: 'Dritte 6: Zug weg' }; else if (w.d.none) this.status(`${w.d.p === this.seat ? 'Du kannst' : this.names[w.d.p] + ' kann'} mit der ${w.d.n} nicht ziehen${w.d.n === 6 ? ', würfelt aber noch mal'.replace('würfelt', w.d.p === this.seat ? 'würfelst' : 'würfelt') : ''}`); }
+        if (!w.land) { w.land = true; this.face = w.d.n; fx('clack', w.d.n === 6 ? 1 : 0.7); if (w.d.n === 6) this.sp.add(180, TY, 22, ['#ffd23f', '#fff'], 150); if (w.d.lost) this.txt = { t: 0, s: 'Dritte 6: Zug weg' }; else if (w.d.none) this.status(w.d.again ? `Keine 6 und keine 1, noch ${w.d.left === 1 ? 'ein Versuch' : w.d.left + ' Versuche'}` : `${w.d.p === this.seat ? 'Du kannst' : this.names[w.d.p] + ' kann'} mit der ${w.d.n} nicht ziehen${w.d.n === 6 ? ', würfelt aber noch mal'.replace('würfelt', w.d.p === this.seat ? 'würfelst' : 'würfelt') : ''}`); }
         sq = 1 + 0.18 * Math.max(0, 1 - (w.t - L) / 0.12);
-        if (w.t > ROLL_MS / 1000 + (w.d.none ? 0.6 : 0)) { const d = w.d; this.tumble = null; this.apply(d); this.next(); }
+        if (w.t > ROLL_MS / 1000 + (w.d.again ? 0.25 : w.d.none ? 0.6 : 0)) { const d = w.d; this.tumble = null; this.apply(d); this.next(); }
       }
     }
     const go = this.mine() && !this.r, press = this.down?.die ? 0.92 : 1, z = go ? 1 + 0.035 * Math.sin(this.t * 6) : 1, col = COLORS[this.colors[Math.max(0, who)]];

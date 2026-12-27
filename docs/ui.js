@@ -216,17 +216,21 @@ export class Pull {
     const ex = this.x0 - p.x - this.dx, ey = this.y0 - p.y - this.dy, k = Math.min(1, 0.4 + Math.hypot(ex, ey) / 10); // kleine Bewegungen ruhig, große sofort
     this.dx += ex * k; this.dy += ey * k;
     this.h.push({ t: p.t, dx: this.dx, dy: this.dy }); if (this.h.length > 80) this.h.shift();
-    const l = Math.hypot(this.dx, this.dy), n = l < DEAD ? 0 : Math.min(10, 1 + Math.floor((l - DEAD) / (this.full - DEAD) * 9));
-    if (n !== this.step) { if (n === 10) fx('full'); else fx('tick', n / 10); this.step = n; }
+    // Raste bei jedem angezeigten Zehntel, mit etwas Spiel, damit es an der Grenze nicht rattert
+    const w = (this.v?.p || 0) * 10, n = Math.floor(w + 1e-9);
+    if (n !== this.step && (n > this.step || w < this.step - 0.2)) { if (n === 10) fx('full'); else fx('tick', n / 10); this.step = n; }
   }
+  // Was gerade gezeichnet wird. Beim Loslassen zählt genau das.
+  look() { this.seen = { dx: this.dx, dy: this.dy }; return this.v; }
   // null = zu kurz gezogen, also abbrechen
   get v() {
     const l = Math.hypot(this.dx, this.dy);
     return l < DEAD ? null : { x: this.dx / l, y: this.dy / l, p: Math.max(0.02, Math.pow(Math.min(1, (l - DEAD * 0.6) / (this.full - DEAD * 0.6)), this.curve)) };
   }
   end(p) {
-    const q = this.h.findLast((a) => p.t - a.t >= 70);
-    if (q && Math.hypot(q.dx - this.dx, q.dy - this.dy) < 9 && Math.hypot(q.dx, q.dy) >= DEAD) { this.dx = q.dx; this.dy = q.dy; }
+    const at = (ms) => this.h.findLast((a) => p.t - a.t >= ms), a = at(50), b = at(130);
+    if (a && b && Math.hypot(a.dx - b.dx, a.dy - b.dy) < 2.5 && Math.hypot(a.dx - this.dx, a.dy - this.dy) < 9 && Math.hypot(a.dx, a.dy) >= DEAD) { this.dx = a.dx; this.dy = a.dy; } // stand still und rutschte erst beim Abheben weg
+    else if (this.seen) { this.dx = this.seen.dx; this.dy = this.seen.dy; } // sonst exakt das letzte Bild
     return this.v;
   }
 }
@@ -271,6 +275,29 @@ export function swipe(stage, { can, go, move, weak }) {
     if (st.last !== null) { c.fillStyle = '#fff'; rr(c, x - 3, y + hh - 2 - (hh - 4) * st.last - 1.5, 18, 4, 2); c.fill(); }
   };
   return st;
+}
+// Zielhilfe: kräftige Linie mit dunklem Rand, am Ende auf Wunsch eine Pfeilspitze
+export function aimLine(c, pts, col, w = 5, arrow = true) {
+  if (pts.length < 2) return;
+  const e = pts.at(-1); let k = pts.length - 2; while (k > 0 && Math.hypot(e[0] - pts[k][0], e[1] - pts[k][1]) < 10) k--;
+  const a = Math.atan2(e[1] - pts[k][1], e[0] - pts[k][0]), z = w * 2.3;
+  c.save(); c.lineCap = c.lineJoin = 'round';
+  for (const [t, q] of [['rgba(18,12,31,.55)', w + 4], [col, w]]) {
+    c.strokeStyle = c.fillStyle = t; c.lineWidth = q; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
+    if (arrow) { c.lineWidth = q - w + 2; c.beginPath(); for (const [d, r] of [[0, z], [2.45, z], [-2.45, z]]) c.lineTo(e[0] + Math.cos(a + d) * r, e[1] + Math.sin(a + d) * r); c.closePath(); c.fill(); c.stroke(); }
+  }
+  c.restore();
+}
+export const heat = (p) => (p > 0.8 ? '#ff5a3c' : p > 0.45 ? '#ffd23f' : '#7ee08a');
+// Kraftanzeige: Balken mit Zehnteln und großer Prozentzahl; p = null heißt noch zu kurz gezogen
+export function meter(c, x, y, w, p) {
+  c.save(); c.fillStyle = 'rgba(24,16,40,.92)'; rr(c, x, y, w, 34, 17); c.fill(); c.textBaseline = 'middle';
+  if (p === null) { c.fillStyle = '#fff'; c.font = '700 14px Bricolage, sans-serif'; c.textAlign = 'center'; c.fillText('Weiter ziehen, loslassen bricht ab', x + w / 2, y + 18); c.restore(); return; }
+  const bx = x + 14, bw = w - 82; c.fillStyle = 'rgba(255,255,255,.16)'; rr(c, bx, y + 10, bw, 14, 7); c.fill();
+  c.save(); rr(c, bx, y + 10, bw, 14, 7); c.clip(); c.fillStyle = lin(c, bx, 0, bx + bw, 0, '#7ee08a', '#ffd23f', '#ff5a3c'); c.fillRect(bx, y + 10, bw * p, 14); c.restore();
+  c.fillStyle = 'rgba(24,16,40,.7)'; for (let i = 1; i < 10; i++) c.fillRect(bx + bw * i / 10 - 0.75, y + 10, 1.5, 14);
+  c.fillStyle = '#fff'; c.fillRect(bx + bw * p - 1.5, y + 6, 3, 22);
+  c.fillStyle = heat(p); c.font = '800 19px Bricolage, sans-serif'; c.textAlign = 'right'; c.fillText(Math.round(p * 100) + ' %', x + w - 14, y + 18); c.restore();
 }
 export function rr(c, x, y, w, hh, r) { c.beginPath(); c.roundRect(x, y, w, hh, r); }
 

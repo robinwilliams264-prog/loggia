@@ -88,14 +88,14 @@ export function openSocket() {
     if (T.ch && to !== uid) { if (!volatile) T.q++; T.ch.emit('s', { to: to || null, q: T.q, m }).catch(() => {}); if (!volatile) T.ch.presence({ q: T.q }).catch(() => {}); }
   }
   const pushRoom = () => { if (!T) return; tell(null, { t: 'room', room: pub() }); announce(); pushLobby(); };
-  async function openTable({ game, mode, stake = 0, solo }) {
+  async function openTable({ game, mode, stake = 0, solo, form }) {
     if (!Object.hasOwn(GAMES, game) || !Object.hasOwn(GAMES[game].modes, mode)) throw 'Unbekanntes Spiel';
     if (T && !T.solo && T.state === 'play') throw 'Dein letzter Tisch spielt noch zu Ende';
     if (T || C) throw 'Du sitzt schon an einem Tisch';
     if (solo) stake = 0;
     if (!Number.isInteger(stake) || stake < 0 || stake > MAX_STAKE) throw `Einsatz geht von 0 bis ${euroText(MAX_STAKE)}`;
     if (!solo && !R) throw 'Online spielen geht nur angemeldet und mit Einladung. Üben klappt auch so.';
-    const t = T = { id: rnd(), game, mode, stake, solo: !!solo, state: 'wait', round: 0, q: 0, seats: [{ uid, ready: false }], g: null, ch: null, ev: [], evn: 0, kicks: {} };
+    const t = T = { id: rnd(), game, mode, stake, solo: !!solo, state: 'wait', round: 0, q: 0, seats: [{ uid, ready: false, form: GAMES[game].clean?.(form) }], g: null, ch: null, ev: [], evn: 0, kicks: {} };
     if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) t.seats.push({ uid: 'bot', bot: true, name: c > 1 && `Computer ${i}` }); start(); return; }
     try { t.ch = await R.join('t-' + t.id); } catch { if (T === t) T = null; throw 'Der Tisch ließ sich nicht aufmachen. Versuch es noch mal.'; }
     if (T !== t) { t.ch.leave(); return; }
@@ -131,7 +131,7 @@ export function openSocket() {
     else if (d.t === 'ready') {
       const b = balances()[who] || 0;
       if (d.on && T.stake && b - T.stake < -MAX_DEBT) throw `Du bist schon mit ${euroText(-b)} im Minus. Erst abrechnen, dann weiterspielen.`;
-      s.ready = !!d.on;
+      s.ready = !!d.on; if (d.on) s.form = GAMES[T.game].clean?.(d.form) || s.form;
       if (T.seats.length === GAMES[T.game].max && T.seats.every((x) => x.ready)) start(); else pushRoom();
     } else if (d.t === 'swap' && i === 0 && T.seats.length === 4) { T.seats.push(T.seats.splice(1, 1)[0]); T.seats.forEach((x) => { x.ready = false; }); pushRoom();
     } else if (d.t === 'start' && i === 0) {
@@ -144,7 +144,7 @@ export function openSocket() {
     const t = T;
     t.state = 'play'; t.round++; t.mid = `${t.id}-${t.round}`; t.uids = t.seats.map((s) => s.uid); t.kicks = {}; t.ev = []; t.lastEnd = null;
     t.seats.forEach((s) => { s.ready = false; s.gone = false; s.grace = GRACE; s.off = 0; });
-    t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), bots: t.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
+    t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), picks: t.seats.map((s) => s.form), bots: t.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
       emit: (d) => (d.k === 'f' ? frame(t, d) : tell(null, { t: 'g', d })), finish: (r) => finish(t, r) });
     t.ch?.presence({ mid: t.mid, f: null, ev: null }).catch(() => {});
     pushRoom();

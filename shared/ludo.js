@@ -14,6 +14,9 @@ export const mate = (m, p) => (m.team ? (p + 2) % 4 : -1);
 export const ringOf = (n, p, s) => (s < 0 || s >= LANE ? -1 : (quad(n, p) * 13 + s) % RING);
 export const newPos = (n) => Array.from({ length: n }, () => [-1, -1, -1, -1]);
 export const home = (pos, p) => pos[p].filter((s) => s === GOAL).length;
+// Niemand auf dem Brett, mindestens einer im Haus: dann darf man dreimal würfeln
+export const TRIES = 3;
+export const stuckHome = (pos, p) => pos[p].includes(-1) && pos[p].every((s) => s === -1 || s === GOAL);
 export const teamHome = (m, pos, p) => home(pos, p) + (m.team ? home(pos, mate(m, p)) : 0);
 const safe = (m, n, p, c) => c === quad(n, p) * 13 || (m.stars && c % 13 === 8);
 
