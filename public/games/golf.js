@@ -1,9 +1,10 @@
-import { LEVELS, GOLF_MODES, GW, GH, BALL, HOLE, DEEP, VMAX, TICKS_PER_MS, moverAt, spinAt, newWorld, stepWorld, inPoly } from '../shared/golf.js';
+import { LEVELS, GOLF_MODES, BALL, HOLE, DEEP, VMAX, TICKS_PER_MS, moverAt, spinAt, newWorld, stepWorld, inPoly } from '../shared/golf.js';
 import { Pull, aimLine, meter, heat, sternRoller, starBall, star, shout, rolling, Stage, COLORS, fx, rr, orb, lin, tint, Sparks } from '../ui.js';
 import { deko, wolken, punkte } from './golf-bilder.js';
 const poly = (c, p) => { c.beginPath(); p.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
 const zone = (c, z) => { if (z.r) { c.beginPath(); c.arc(z.x, z.y, z.r, 0, 7); } else rr(c, z.x, z.y, z.w, z.h, 6); };
-const ZUG = 88; // so weit ziehen heißt volle Kraft
+// Sichtbarer Ausschnitt in Bahn-Einheiten, oben verdeckt die Kopfzeile OBEN davon; RAND = Landschaft rund um die Bahn
+let GW = 332, GH = 640, OBEN = 90, PX = 1; const ZUG = 92, RAND = 150; // ZUG: so viele Pixel ziehen heißt volle Kraft
 const GRAS = '#86ba16', TIEF = '#5f8f10', PFEIL = '#a9cf52', ZIEGEL = '#d9812a', FUGE = '#b2601a';
 // Umgebung der Bahn: Farbe und was dort herumsteht
 const THEMES = { rasen: ['#7cae14', ['baum', 'kuh', 'herbst', 'schaf', 'baum', 'huhn']], eis: ['#c5e4f5', ['baum', 'zwerg', 'stein', 'baum']], strand: ['#1fa4fa', ['ente']], bonbon: ['#f0b6c8', ['zwerg', 'gelb', 'schaf', 'herbst']], nacht: ['#ecc986', ['herbst', 'gelb', 'stein', 'kuh', 'herbst']] };
@@ -11,25 +12,31 @@ const TIPS = [['slopes', 'Pfeilfeld: Es trägt den Ball in Pfeilrichtung, bis er
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
-    this.stage = new Stage(x.box, GW, GH); this.t = 0; this.sp = new Sparks(); this.queue = [];
+    this.stage = new Stage(x.box, GW, GH, (w, hh) => this.ansicht(w, hh)); this.t = 0; this.sp = new Sparks(); this.queue = [];
     this.sight = { leicht: [260, 34], mittel: [170, 26], schwer: [110, 18] }[GOLF_MODES[x.mode].diff]; // Ziellinie: Rechenschritte und wie weit ein Abpraller angedeutet wird
     this.load(snap);
-    this.stage.ondown = (p) => {
+    this.stage.fit(); this.stage.ondown = (p) => {
       this.intro = 0; const m = this.map; // Karte antippen oder, wenn man nicht dran ist, ziehen: umschauen
       if (m && p.x > m.x - 6 && p.x < m.x + m.w + 6 && p.y > m.y - 6 && p.y < m.y + m.h + 6) { this.look = { id: p.id, map: { ...m } }; this.peek(p); fx('tap', 0.4); return; }
       if (!this.free() && this.big()) { this.look = { id: p.id, x: p.x, y: p.y, cx: this.cx, cy: this.cy, to: [this.cx, this.cy] }; return; }
-      if (this.free() && !this.drag) { this.drag = new Pull(p, ZUG, 1.2); fx('tap', 0.5); }
+      if (this.free() && !this.drag) { this.drag = new Pull(p, ZUG / PX, 1.2); fx('tap', 0.5); }
     };
     this.stage.onmove = (p) => { if (this.look?.id === p.id) { this.peek(p); return; } if (this.drag?.id === p.id) this.drag.move(p); };
     this.stage.onup = (p) => { if (this.look?.id === p.id) { this.look = null; return; } if (this.drag?.id === p.id) { this.drag.end(p); const v = this.aim(); this.drag = null; if (v && this.free()) this.shoot(v); } };
     this.stage.oncancel = () => { this.drag = null; this.look = null; };
   }
-  big() { return this.l.w > GW || this.l.h > GH; }
+  big() { return !!this.l.long; }
+  // Kurze Bahnen füllen den Bildschirm ganz aus, bei langen ist man näher dran und die Kamera fährt mit
+  ansicht(w, hh) {
+    const st = this.box.parentElement?.querySelector('.status')?.getBoundingClientRect(), top = st ? st.bottom - this.box.getBoundingClientRect().top + 4 : 0, l = this.l; if (!l) return [GW, GH];
+    const [x0, y0, x1, y1] = this.mass(); PX = this.big() ? Math.min(w / 292, hh / 480) : Math.min(w / (x1 - x0), (hh - top - 4) / (y1 - y0), 1.6);
+    GW = w / PX; GH = hh / PX; OBEN = top / PX; return [GW, GH];
+  }
+  mass() { const xs = this.l.outline.map((q) => q[0]), ys = this.l.outline.map((q) => q[1]); return [Math.min(...xs) - 15, Math.min(...ys) - 15, Math.max(...xs) + 15, Math.max(...ys) + 17]; }
   peek(p) { const q = this.look; q.to = q.map ? [(p.x - q.map.x) / q.map.k - GW / 2, (p.y - q.map.y) / q.map.k - GH / 2] : [q.cx + q.x - p.x, q.cy + q.y - p.y]; }
   // Kamera: folgt weich dem Ball, schaut beim Zielen in Schussrichtung voraus und zeigt am Anfang einmal das Loch
   camera(dt, v) {
-    const l = this.l, lim = (x, m, s) => (m <= s ? (m - s) / 2 : Math.max(0, Math.min(m - s, x))); let to, k = 7;
-    if (!this.big()) { this.cx = this.cy = 0; return; }
+    const l = this.l, [bx0, by0, bx1, by1] = this.mass(), lim = (x, lo, hi) => (lo >= hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, x))); let to, k = 7;
     const w = this.w, i = w ? (w.b[w.p] && !w.b[w.p].over ? w.p : Math.max(0, w.b.findIndex((s) => s && !s.over))) : this.turn >= 0 ? this.turn : this.last ?? 0; this.last = w ? w.p : i;
     const [x, y] = this.spot(w && w.over ? w.p : i), up = this.free() ? 90 : 20;
     if (this.intro > 0) { this.intro -= dt; to = this.intro > 1.5 ? [l.hole[0] - GW / 2, l.hole[1] - GH / 2] : [x - GW / 2, y - GH / 2 - up]; k = this.intro > 1.5 ? 99 : 3.2; }
@@ -37,32 +44,32 @@ export default class {
     else if (v) { const p = Math.hypot(v.vx, v.vy) / VMAX; to = [x - GW / 2 + v.vx / VMAX / p * (50 + 60 * p), y - GH / 2 + v.vy / VMAX / p * (90 + 110 * p)]; k = 5; }
     else if (this.drag) return;
     else { const s = w?.b[i]; to = [x - GW / 2 + (s ? s.vx * 0.12 : 0), y - GH / 2 - (s ? 0 : up) + (s ? s.vy * 0.12 : 0)]; k = s ? 9 : 5; }
-    const f = this.cx === undefined ? 1 : 1 - Math.exp(-k * dt), a = lim(to[0], l.w, GW), b = lim(to[1], l.h, GH); this.cx = (this.cx ?? a) + (a - (this.cx ?? a)) * f; this.cy = (this.cy ?? b) + (b - (this.cy ?? b)) * f;
+    const f = this.cx === undefined ? 1 : 1 - Math.exp(-k * dt), a = lim(to[0], bx0, bx1 - GW), b = lim(to[1], by0 - OBEN, by1 - GH); this.cx = (this.cx ?? a) + (a - (this.cx ?? a)) * f; this.cy = (this.cy ?? b) + (b - (this.cy ?? b)) * f;
   }
   // Die ganze Bahn wird einmal gemalt, danach nur der sichtbare Ausschnitt kopiert
   scene(c) {
-    const l = this.l, k = Math.min(this.stage.k, this.big() ? 2.2 : 3), id = l.name + k; let b = this.bg;
-    if (b?.id !== id) { b = this.bg ||= { cv: document.createElement('canvas') }; b.id = id; b.k = k; b.cv.width = Math.round(l.w * k); b.cv.height = Math.round(l.h * k); const q = b.cv.getContext('2d'); q.setTransform(k, 0, 0, k, 0, 0); this.gk = k; this.ground(q, l); }
-    c.save(); rr(c, 0, 0, GW, GH, 6); c.clip(); c.drawImage(b.cv, this.cx * k, this.cy * k, GW * k, GH * k, 0, 0, GW, GH); c.restore();
+    const l = this.l, B = l.w + RAND * 2, T = l.h + RAND * 2, k = Math.min(this.stage.k, 3, Math.sqrt(8e6 / B / T)), id = l.name + k; let b = this.bg;
+    if (b?.id !== id) { b = this.bg ||= { cv: document.createElement('canvas') }; b.id = id; b.k = k; b.cv.width = Math.round(B * k); b.cv.height = Math.round(T * k); const q = b.cv.getContext('2d'); q.setTransform(k, 0, 0, k, RAND * k, RAND * k); this.gk = k; this.ground(q, l); }
+    c.fillStyle = THEMES[l.theme || 'rasen'][0]; c.fillRect(0, 0, GW, GH); c.drawImage(b.cv, -this.cx - RAND, -this.cy - RAND, B, T);
   }
   // Übersicht mit Ausschnitt, Bällen und Loch; dazu am Rand ein Fähnchen Richtung Loch
   overview(c) {
     const l = this.l; this.map = null; if (!this.big() || this.card) return;
     const [bx] = this.spot(this.turn >= 0 ? this.turn : this.last ?? 0), k = Math.min(84 / l.w, 128 / l.h), w = l.w * k, hh = l.h * k, side = bx - this.cx > GW / 2 ? 0 : 1; if (this.sideT === undefined || !this.drag) this.sideT = side;
-    const m = this.map = { x: this.sideT ? GW - w - 12 : 12, y: 50, w, h: hh, k };
+    const m = this.map = { x: this.sideT ? GW - w - 12 : 12, y: OBEN + 46, w, h: hh, k };
     c.save(); c.globalAlpha = this.drag ? 0.55 : 0.92; c.fillStyle = 'rgba(24,16,40,.82)'; rr(c, m.x - 6, m.y - 6, w + 12, hh + 12, 10); c.fill(); c.translate(m.x, m.y); c.scale(k, k); poly(c, l.outline); c.fillStyle = GRAS; c.fill();
     for (const z of l.water || []) { zone(c, z); c.fillStyle = '#1fa4fa'; c.fill(); } for (const z of l.sand || []) { zone(c, z); c.fillStyle = '#ecc986'; c.fill(); }
     c.fillStyle = '#e2492f'; c.beginPath(); c.arc(...l.hole, 5 / k, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 1.6 / k; c.stroke();
     this.b.forEach((b, i) => { if (this.s.out[i] || b.sunk || b.done || (!b.on && i !== this.turn)) return; c.fillStyle = COLORS[this.colors[i]]; c.beginPath(); c.arc(...this.spot(i), 4 / k, 0, 7); c.fill(); c.stroke(); });
     c.strokeStyle = 'rgba(255,255,255,.75)'; c.strokeRect(this.cx, this.cy, GW, GH); c.restore();
-    const hx = l.hole[0] - this.cx, hy = l.hole[1] - this.cy; if (hx > 8 && hx < GW - 8 && hy > 0 && hy < GH) return;
-    const a = Math.atan2(hy - GH / 2, hx - GW / 2), f = Math.min(150 / Math.abs(Math.cos(a) || 1e-6), 262 / Math.abs(Math.sin(a) || 1e-6)), x = GW / 2 + Math.cos(a) * f; let y = Math.max(74, GH / 2 + Math.sin(a) * f);
+    const hx = l.hole[0] - this.cx, hy = l.hole[1] - this.cy; if (hx > 8 && hx < GW - 8 && hy > OBEN && hy < GH) return;
+    const a = Math.atan2(hy - GH / 2, hx - GW / 2), f = Math.min((GW / 2 - 28) / Math.abs(Math.cos(a) || 1e-6), (GH / 2 - 60) / Math.abs(Math.sin(a) || 1e-6)), x = GW / 2 + Math.cos(a) * f; let y = Math.max(OBEN + 66, GH / 2 + Math.sin(a) * f);
     if (x > m.x - 32 && x < m.x + w + 32 && y < m.y + hh + 36) y = m.y + hh + 36; // nie über der Karte
     c.save(); c.translate(x, y); c.fillStyle = 'rgba(24,16,40,.85)'; c.beginPath(); c.arc(0, 0, 16, 0, 7); c.fill(); c.save(); c.rotate(a); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(25, 0); c.lineTo(17, -6); c.lineTo(17, 6); c.fill(); c.restore(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.beginPath(); c.moveTo(-4, 9); c.lineTo(-4, -9); c.stroke(); c.fillStyle = '#ff5a3c'; c.beginPath(); c.moveTo(-4, -9); c.lineTo(8, -5); c.lineTo(-4, 0); c.fill(); c.restore();
   }
   load(s) {
     this.s = s; this.l = LEVELS[s.holes[s.hi]]; this.drag = null; this.card = null; this.w = null; this.queue = [];
-    this.apply(s); this.cx = this.cy = undefined; this.look = null; this.intro = this.big() && !this.b.some((b) => b.strokes) ? 2.9 : 0;
+    this.stage.fit(); this.apply(s); this.cx = this.cy = undefined; this.look = null; this.intro = this.big() && !this.b.some((b) => b.strokes) ? 2.9 : 0;
     const tip = TIPS.find(([k]) => this.l[k]); if (tip && !this.b[this.seat].strokes) this.tip = { t: 0, s: tip[1] };
   }
   apply(d) {
@@ -147,16 +154,17 @@ export default class {
     if (this.w) this.run(tick);
     const v = this.drag && this.free() && this.aim(); this.camera(dt, v); this.scene(c);
     this.shake = Math.max(0, (this.shake || 0) - dt); c.save(); if (this.shake) c.translate((Math.random() - 0.5) * 20 * this.shake, (Math.random() - 0.5) * 20 * this.shake);
-    rr(c, 0, 0, GW, GH, 6); c.clip(); c.translate(-this.cx, -this.cy); this.live(c, l);
+    c.translate(-this.cx, -this.cy); this.live(c, l);
     if (v) this.sightline(c, l, v, tick);
     const order = this.b.map((_, i) => i).sort((a, b) => (a === this.seat) - (b === this.seat));
     for (const i of order) this.ball(c, l, i, dt);
     this.moving(c, l, tick);
     this.sp.draw(c, dt); c.restore(); this.overview(c);
-    if (this.drag && this.free()) meter(c, 10, 8, GW - 20, v ? Math.hypot(v.vx, v.vy) / VMAX : null);
-    if (this.tip && (this.tip.t += dt) < 3.4 && !this.card && !this.drag) { const q = this.tip, a = Math.min(1, q.t * 5, (3.4 - q.t) * 3); c.globalAlpha = a; c.font = '700 14px Bricolage, sans-serif'; const w = Math.min(340, c.measureText(q.s).width + 28); c.fillStyle = 'rgba(42,31,61,.9)'; rr(c, 180 - w / 2, 8, w, 30, 15); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q.s, 180, 24, w - 16); c.globalAlpha = 1; }
-    if (this.rein) { this.rein.t += dt; if (!this.card) shout(c, this.rein.s, 180, 200, this.rein.t, 1.2, 'feuer', 66); }
-    if (this.card) this.drawCard(c);
+    c.fillStyle = lin(c, 0, 0, 0, OBEN + 10, 'rgba(0,25,0,.5)', 'rgba(0,25,0,.32)', 'rgba(0,25,0,0)'); c.fillRect(0, 0, GW, OBEN + 10); // Kopfzeile bleibt lesbar
+    if (this.drag && this.free()) meter(c, 10, OBEN + 2, GW - 20, v ? Math.hypot(v.vx, v.vy) / VMAX : null);
+    if (this.tip && (this.tip.t += dt) < 3.4 && !this.card && !this.drag) { const q = this.tip, a = Math.min(1, q.t * 5, (3.4 - q.t) * 3); c.globalAlpha = a; c.font = '700 14px Bricolage, sans-serif'; const w = Math.min(GW - 16, c.measureText(q.s).width + 28); c.fillStyle = 'rgba(42,31,61,.9)'; rr(c, (GW - w) / 2, OBEN + 4, w, 30, 15); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(q.s, GW / 2, OBEN + 20, w - 16); c.globalAlpha = 1; }
+    if (this.rein) { this.rein.t += dt; if (!this.card) shout(c, this.rein.s, GW / 2, OBEN + 130, this.rein.t, 1.2, 'feuer', 66); }
+    if (this.card) { const s = Math.min(1, GW / 336); c.save(); c.translate(GW / 2 - 180 * s, 0); c.scale(s, s); this.drawCard(c, GH / s); c.restore(); }
   }
   spot(i) { const b = this.b[i]; return b.on ? [b.x, b.y] : this.l.tee; }
   // Zielhilfe: hinten das gespannte Gummiband, vorne der echte Weg des Balls. Er stammt aus derselben Rechnung wie der Schlag.
@@ -219,12 +227,12 @@ export default class {
   }
   // Unbewegter Teil der Bahn: Pflaster, Rasen, Banden, Deko
   ground(c, l) {
-    const [um, dinge] = THEMES[l.theme || 'rasen'], K = this.gk, O = l.outline, n = O.length;
-    c.fillStyle = um; c.fillRect(0, 0, l.w, l.h);
-    if (l.theme === 'strand') wolken(c, 0, 0, l.w, l.h, 'rgba(255,255,255,.85)'); else if (l.theme === 'eis') punkte(c, 0, 0, l.w, l.h); else if (l.theme === 'bonbon') wolken(c, 0, 0, l.w, l.h, 'rgba(255,255,255,.4)', 1.6);
-    else for (let q = 0; q < l.w * l.h / 1500; q++) { const x = (q * 97.3) % l.w, y = (q * 61.7 + q * q * 0.13) % l.h; c.fillStyle = l.theme === 'nacht' ? '#c79f5b' : q % 3 ? 'rgba(170,210,70,.55)' : 'rgba(70,110,5,.4)'; if (l.theme === 'nacht') { c.beginPath(); c.arc(x, y, 1.5, 0, 7); c.fill(); } else { c.fillRect(x, y, 3.4, 1.8); c.fillRect(x + 2.4, y - 1.8, 1.8, 1.8); } }
+    const [um, dinge] = THEMES[l.theme || 'rasen'], K = this.gk, O = l.outline, n = O.length, A = -RAND, B = l.w + RAND * 2, T = l.h + RAND * 2;
+    c.fillStyle = um; c.fillRect(A, A, B, T);
+    if (l.theme === 'strand') wolken(c, A, A, B, T, 'rgba(255,255,255,.85)'); else if (l.theme === 'eis') punkte(c, A, A, B, T); else if (l.theme === 'bonbon') wolken(c, A, A, B, T, 'rgba(255,255,255,.4)', 1.6);
+    else for (let q = 0; q < B * T / 1500; q++) { const x = A + (q * 97.3) % B, y = A + (q * 61.7 + q * q * 0.13) % T; c.fillStyle = l.theme === 'nacht' ? '#c79f5b' : q % 3 ? 'rgba(170,210,70,.55)' : 'rgba(70,110,5,.4)'; if (l.theme === 'nacht') { c.beginPath(); c.arc(x, y, 1.5, 0, 7); c.fill(); } else { c.fillRect(x, y, 3.4, 1.8); c.fillRect(x + 2.4, y - 1.8, 1.8, 1.8); } }
     const near = (x, y, d) => O.some(([ax, ay], k) => { const [bx, by] = O[(k + 1) % n], ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(ax + ex * t - x, ay + ey * t - y) < d; }), set = []; let m = 0;
-    for (let y = 34; y < l.h; y += 19) for (let x = 24; x < l.w; x += 17) { const px = x + (y * 7) % 11, py = y + (x * 5) % 13; if (px < l.w - 20 && py < l.h - 8 && !inPoly(O, px, py) && !inPoly(O, px, py - 26) && !near(px, py - 14, 38) && !near(px, py - 34, 26) && set.every(([a, b]) => Math.hypot(a - px, (b - py) * 1.2) > 74)) { set.push([px, py]); deko(c, dinge[m++ % dinge.length], px, py, 0.95); } }
+    for (let y = A + 60; y < l.h + RAND; y += 19) for (let x = A + 24; x < l.w + RAND; x += 17) { const px = x + (y * 7) % 11, py = y + (x * 5) % 13; if (!inPoly(O, px, py) && !inPoly(O, px, py - 26) && !near(px, py - 14, 38) && !near(px, py - 34, 26) && set.every(([a, b]) => Math.hypot(a - px, (b - py) * 1.2) > 74)) { set.push([px, py]); deko(c, dinge[m++ % dinge.length], px, py, 0.95); } }
     c.lineJoin = 'round';
     // Ziegelbande
     c.save(); c.shadowColor = 'rgba(30,50,0,.5)'; c.shadowBlur = 7 * K; c.shadowOffsetY = 4 * K; poly(c, O); c.strokeStyle = FUGE; c.lineWidth = 27; c.stroke(); c.restore(); poly(c, O); c.strokeStyle = ZIEGEL; c.lineWidth = 24; c.stroke();
@@ -281,7 +289,7 @@ export default class {
     for (const z of l.water || []) { c.save(); zone(c, z); c.clip(); const x0 = z.r ? z.x - z.r : z.x, y0 = z.r ? z.y - z.r : z.y, w = z.r ? z.r * 2 : z.w, hh = z.r ? z.r * 2 : z.h; c.fillStyle = 'rgba(255,255,255,.22)'; for (let k = 0; k < 2 + hh / 60; k++) { const L = 22 + (k * 17) % 20, x = x0 - L + (this.t * (7 + k * 2) + k * 71) % (w + L * 2), y = y0 + 12 + (k * 47) % Math.max(10, hh - 18); rr(c, x, y, L, 3.4, 1.7); c.fill(); } c.restore(); } // ziehende Spiegelungen
     c.restore();
   }
-  drawCard(c) {
+  drawCard(c, GH) {
     const n = this.names.length, hh = 84 + n * 38, y = (GH - hh) / 2, solo = n === 1;
     c.save(); c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 24; c.fillStyle = '#35313d'; rr(c, 24, y, 312, hh, 12); c.fill(); c.restore();
     c.fillStyle = '#ffd23f'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = '800 21px Bricolage, sans-serif'; c.fillText(this.l.name, 44, y + 32, 150);

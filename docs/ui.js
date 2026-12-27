@@ -169,8 +169,8 @@ export function fx(name, v = 1) {
 
 // ---------- Leinwand ----------
 export class Stage {
-  constructor(box, W, H) {
-    this.W = W; this.H = H; this.box = box; this.q = 3; this.slow = 0; this.ls = [];
+  constructor(box, W, H, auto) { // auto(Breite, Höhe) liefert auf Wunsch die passende Ansicht für den ganzen Platz
+    this.W = W; this.H = H; this.auto = auto; this.box = box; this.q = 3; this.slow = 0; this.ls = [];
     this.cv = h('canvas', { class: 'stage' });
     box.append(this.cv);
     this.c = this.cv.getContext('2d');
@@ -178,7 +178,7 @@ export class Stage {
     this.ro.observe(box);
     this.fit();
     for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) this.cv.addEventListener(t, (e) => {
-      const r = this.cv.getBoundingClientRect(), at = (q) => ({ id: e.pointerId, x: ((q.clientX - r.left) / r.width) * W, y: ((q.clientY - r.top) / r.height) * H, t: q.timeStamp || e.timeStamp }); // Zeit der Berührung, nicht der Verarbeitung
+      const r = this.cv.getBoundingClientRect(), at = (q) => ({ id: e.pointerId, x: ((q.clientX - r.left) / r.width) * this.W, y: ((q.clientY - r.top) / r.height) * this.H, t: q.timeStamp || e.timeStamp }); // Zeit der Berührung, nicht der Verarbeitung
       const p = at(e);
       if (t === 'pointermove' && this.onmove) { const all = e.getCoalescedEvents?.() || []; for (const q of all.length ? all : [e]) this.onmove(at(q)); return; } // alle Zwischenpunkte, nicht nur einer pro Bild
       if (t === 'pointerdown') { e.preventDefault(); try { this.cv.setPointerCapture(e.pointerId); } catch { /* Zeiger schon weg */ } }
@@ -186,7 +186,8 @@ export class Stage {
     });
   }
   fit() {
-    const b = this.box.getBoundingClientRect(), k = Math.min(b.width / this.W, b.height / this.H) || 1, d = Math.min(this.q, devicePixelRatio || 1);
+    const b = this.box.getBoundingClientRect(); if (this.auto && b.width && b.height) [this.W, this.H] = this.auto(b.width, b.height);
+    const k = Math.min(b.width / this.W, b.height / this.H) || 1, d = Math.min(this.q, devicePixelRatio || 1);
     this.cv.style.width = this.W * k + 'px'; this.cv.style.height = this.H * k + 'px';
     this.cv.width = Math.round(this.W * k * d); this.cv.height = Math.round(this.H * k * d);
     this.k = this.cv.width / this.W;
