@@ -1,17 +1,15 @@
 // Kugelrampe: Kugel rollt über die Schanze und landet im Fächer.
 export const ROUND = 9;
-export const RAMPE_MODES = {
-  eins: { label: '1', name: '1 Runde', info: '9 Kugeln', balls: 9 },
-  zwei: { label: '2', name: '2 Runden', info: '2 × 9 Kugeln', balls: 18 },
-  drei: { label: '3', name: '3 Runden', info: '3 × 9 Kugeln, zum Schluss mit zwei Multiplikatoren', balls: 27 },
-};
+export const RAMPE_GROUPS = [{ label: 'Runden', opts: { eins: '1', zwei: '2', drei: '3' } }, { label: 'Multiplikatoren', opts: { mit: 'an', ohne: 'aus' } }];
+export const RAMPE_MODES = {};
+['eins', 'zwei', 'drei'].forEach((k, i) => { for (const m of ['mit', 'ohne']) { const n = i + 1, multi = m === 'mit', name = n > 1 ? `${n} Runden` : '1 Runde'; RAMPE_MODES[`${k}-${m}`] = { label: name, name: name + (multi ? '' : ', ohne Multiplikatoren'), info: `${n > 1 ? n + ' × ' : ''}9 Kugeln${!multi ? ', jede Tasche zählt einfach' : n > 2 ? ', in Runde 3 mit zwei Multiplikatoren' : ', mit ×2 und ×3'}`, balls: 9 * n, multi }; } });
 // Brett: x -100…100, y 0 (unten) … 260 (oben)
 export const CUPS = [
   { x: -72, y: 228, r: 14, pts: 100 }, { x: 72, y: 228, r: 14, pts: 100 }, { x: 0, y: 214, r: 17, pts: 50 },
   { x: 0, y: 168, r: 18, pts: 40 }, { x: 0, y: 122, r: 20, pts: 30 }, { x: 0, y: 112, r: 58, pts: 20 },
 ];
 export const validThrow = (d) => Number.isInteger(d.a) && Number.isInteger(d.p) && Math.abs(d.a) <= 1000 && d.p >= 0 && d.p <= 1000;
-// Über einer Tasche leuchtet ×2 oder ×3, bis man sie trifft; dann wandert der Bonus weiter. In Runde 3 gibt es zwei.
+// Über einer Tasche leuchtet ×2 oder ×3, bis man sie trifft; dann wandert der Bonus weiter. In Runde 3 gibt es zwei. In den Einstellungen abschaltbar.
 // Die Reihenfolge hängt nur an seed, ist also für alle gleich. mi = Zähler der getroffenen Boni.
 const bonus = (seed, n) => { const h = (seed * 31 + n * 17 + n * n * 7) % 1009; return { cup: h % 5, f: h % 3 === 0 ? 3 : 2 }; };
 export function bonuses(seed, mi, balls) {

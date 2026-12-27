@@ -6,7 +6,7 @@ for (const g of [3000, 5000, 7000]) for (const r of [30, 50, 0]) HAUS_MODES[`${g
 export const HAUS_GROUPS = [['Ziel', { 3000: '3.000 $', 5000: '5.000 $', 7000: '7.000 $' }], ['Runden', { 30: '30', 50: '50', offen: 'ohne Limit' }]];
 // Aufbau wie bei Monopoly: Los unten links, im Uhrzeigersinn, je Seite zwei ganze Farben mit einem Stadtwerk dazwischen, nach und nach teurer.
 // Ecken: Los unten links, Ereignis oben links, Knast oben rechts, Traden unten rechts.
-export const GROUP_COLORS = ['#8a5a36', '#86cdec', '#d9489a', '#f08a2c', '#d93a35', '#f2c832', '#2f9a4b', '#2f4fc4'];
+export const GROUP_COLORS = ['#8d5a2b', '#48abea', '#b23c80', '#ee8a24', '#f4502f', '#dfa70a', '#139071', '#6a3db4'];
 // Viertel und Orte in und um Hannover, von günstig nach teuer, ganz oben die Wiehbergstraße: [Name, Preis, Aufschrift auf dem Feld]
 const G = [
   [['Laatzen', 60, 'Laatzen'], ['Mühlenberg', 60, 'Mühlen-|berg']],

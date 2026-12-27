@@ -52,7 +52,7 @@ export const LEVELS = [
     water: [{ x: 180, y: 300, r: 66 }] },
   { name: 'Wäscheleine', slopes: [{ x: 50, y: 60, w: 260, h: 90, ax: 70, ay: 0 }], diff: 'mittel', par: 3, tee: [180, 515], hole: [180, 95], outline: rect(50, 40, 260, 520),
     movers: [{ x: 60, y: 215, w: 100, h: 16, range: 140, period: 760 }, { x: 60, y: 365, w: 100, h: 16, range: 140, period: 1000 }] },
-  { name: 'Kronkorken', diff: 'mittel', theme: 'bonbon', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
+  { name: 'Bonbonladen', diff: 'mittel', theme: 'bonbon', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
     bumpers: [{ x: 180, y: 180, r: 22 }, { x: 105, y: 260, r: 22 }, { x: 255, y: 260, r: 22 }, { x: 180, y: 345, r: 22 }, { x: 95, y: 410, r: 18 }, { x: 265, y: 410, r: 18 }] },
   { name: 'Kellerrampe', diff: 'mittel', par: 3, tee: [180, 520], hole: [180, 95],
     outline: [[60, 565], [60, 390], [110, 350], [110, 210], [50, 170], [50, 40], [310, 40], [310, 170], [250, 210], [250, 350], [300, 390], [300, 565]],
@@ -151,6 +151,7 @@ for (const l of LEVELS) {
   l.w ||= GW; l.h ||= GH; l.max = Math.min(MAX_STROKES, Math.max(8, l.par + 5));
   l.outline = round(l.outline, l.long ? 40 : 26); l.blocks = (l.blocks || []).map((b) => round(b, 6));
   l.segs = [];
+  for (const z of l.slopes || []) if (!z.ay) l.wind = z.wind = true; // seitlicher Schub ist Wind, sonst ist es eine Schräge
   for (const poly of [l.outline, ...l.blocks])
     poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; if (p[0] !== q[0] || p[1] !== q[1]) l.segs.push([p[0], p[1], q[0], q[1]]); });
 }

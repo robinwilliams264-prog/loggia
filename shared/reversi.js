@@ -1,4 +1,4 @@
-// Wendekorken (Reversi): Eingeschlossene Korken wechseln die Farbe, am Ende zählt die Mehrheit.
+// Reversi: Eingeschlossene Steine wechseln die Farbe, am Ende zählt die Mehrheit.
 export const REVERSI_MODES = {
   klassisch: { label: 'Klassisch', info: '30 Sekunden pro Zug', secs: 30 },
   blitz: { label: 'Blitz', info: 'Nur 8 Sekunden pro Zug', secs: 8 },

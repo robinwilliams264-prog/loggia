@@ -341,3 +341,59 @@ export class Sparks {
     c.globalAlpha = 1;
   }
 }
+
+// ---------- Spielsteine, Würfel und Schriftzüge für alle Spiele ----------
+// Feste Farben am Spielbrett; nicht aufzählbar, damit sie nicht in der Farbauswahl im Profil landen
+for (const [k, v] of Object.entries({ sRot: '#ee3b45', sGelb: '#ffd21f', sBlau: '#1a87ec', sGruen: '#4bbb2f', sLila: '#a22be8', sOrange: '#ff9a1f', sSchwarz: '#15161d', sWeiss: '#f3f3f0' })) Object.defineProperty(COLORS, k, { value: v });
+export const FELD = { vier: ['sRot', 'sGelb'], reversi: ['sSchwarz', 'sWeiss'], ludo: ['sRot', 'sBlau', 'sGelb', 'sGruen'], haus: ['sRot', 'sGelb', 'sBlau', 'sGruen'], golf: ['sRot', 'sBlau', 'sLila', 'sOrange'], bowling: ['sRot', 'sLila', 'sGruen', 'sBlau'], rampe: ['sRot', 'sOrange', 'sLila', 'sBlau'], becher: ['sRot', 'sBlau'], kicker: ['sRot', 'sBlau'], blech: ['sRot', 'sBlau', 'sGelb', 'sLila'] };
+// Einmal malen, dann nur noch kopieren. paint zeichnet um den Nullpunkt.
+const stamps = new Map();
+export function stamp(c, key, x, y, w, hh, paint) {
+  const m = c.getTransform(), k = Math.ceil(Math.hypot(m.a, m.b) * 8) / 8 || 1, id = key + '|' + k; let im = stamps.get(id);
+  if (!im) { if (stamps.size > 400) stamps.clear(); im = document.createElement('canvas'); im.width = Math.ceil(w * k); im.height = Math.ceil(hh * k); const q = im.getContext('2d'); q.scale(im.width / w, im.height / hh); q.translate(w / 2, hh / 2); paint(q, k); stamps.set(id, im); }
+  c.drawImage(im, x - w / 2, y - hh / 2, w, hh);
+}
+export function star(c, x, y, r, rot = 0, q = 0.46) { c.beginPath(); for (let i = 0; i < 10; i++) { const w = i * 0.62832 - 1.5708 + rot, z = i % 2 ? r * q : r; c.lineTo(x + Math.cos(w) * z, y + Math.sin(w) * z); } c.closePath(); }
+// Münze mit Stern
+export function coin(c, x, y, r, color) {
+  const col = COLORS[color] || color; stamp(c, `m${col}${r.toFixed(1)}`, x, y, r * 2.2, r * 2.3, (q) => {
+    const d = (y0, R, f) => { q.fillStyle = f; q.beginPath(); q.arc(0, y0, R, 0, 7); q.fill(); };
+    d(r * 0.07, r, tint(col, -0.38)); d(0, r, tint(col, -0.12)); d(0, r * 0.9, col); d(r * 0.05, r * 0.76, tint(col, 0.22)); d(0, r * 0.74, tint(col, -0.14)); d(r * 0.03, r * 0.7, tint(col, -0.04));
+    q.lineJoin = 'round'; star(q, 0, r * 0.08, r * 0.46); q.fillStyle = q.strokeStyle = tint(col, 0.25); q.lineWidth = r * 0.1; q.fill(); q.stroke(); star(q, 0, r * 0.03, r * 0.46); q.fillStyle = q.strokeStyle = tint(col, -0.33); q.fill(); q.stroke();
+  });
+}
+// Weißer Zylinder von schräg oben mit farbigem Punkt, auf Wunsch mit Haken oder Gesicht
+export function piece(c, x, y, r, color, mark = '') {
+  const col = COLORS[color] || color, hh = r * 0.55; stamp(c, `z${col}${r.toFixed(1)}${mark}`, x, y - hh * 0.5, r * 2.5, r * 3.1, (q) => {
+    q.fillStyle = 'rgba(0,0,0,.24)'; q.beginPath(); q.ellipse(r * 0.12, hh * 0.72, r * 1.05, r, 0, 0, 7); q.fill();
+    q.fillStyle = lin(q, -r, 0, r, 0, '#d3d7dd', '#eef0f3', '#b4bac4'); q.beginPath(); q.arc(0, hh * 0.5, r, 0, Math.PI); q.lineTo(-r, -hh * 0.5); q.arc(0, -hh * 0.5, r, Math.PI, 0); q.closePath(); q.fill();
+    q.fillStyle = '#fff'; q.beginPath(); q.arc(0, -hh * 0.5, r, 0, 7); q.fill(); q.strokeStyle = '#dfe3e8'; q.lineWidth = r * 0.05; q.stroke();
+    q.fillStyle = FIGS[mark] ? tint(col, 0.1) : col; q.beginPath(); q.arc(0, -hh * 0.5, r * (FIGS[mark] ? 0.84 : 0.64), 0, 7); q.fill();
+    if (mark === '✓') { q.strokeStyle = '#fff'; q.lineWidth = r * 0.2; q.lineCap = q.lineJoin = 'round'; q.beginPath(); q.moveTo(-r * 0.27, -hh * 0.5); q.lineTo(-r * 0.06, -hh * 0.5 + r * 0.22); q.lineTo(r * 0.3, -hh * 0.5 - r * 0.22); q.stroke(); }
+    else if (FIGS[mark]) { q.save(); q.beginPath(); q.arc(0, -hh * 0.5, r * 0.95, 0, 7); q.clip(); q.translate(0, -hh * 0.5 + r * 0.02); q.scale(r / 58, r / 58); drawFig(q, mark); q.restore(); }
+  });
+}
+const PIPS = [[], [[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]];
+// Runder weißer Würfel; s = halbe Kante
+export function dice(c, face, s, dot = '#3b3b3d') {
+  stamp(c, `w${face}${s}${dot}`, 0, 0, s * 2.6, s * 2.8, (q) => {
+    q.fillStyle = '#b9bec8'; rr(q, -s, -s * 0.8, s * 2, s * 2, s * 0.52); q.fill(); q.fillStyle = '#d9dde4'; rr(q, -s, -s * 0.9, s * 2, s * 2, s * 0.52); q.fill(); q.fillStyle = lin(q, -s, -s, s, s, '#fff', '#fbfbfd', '#eceef2'); rr(q, -s, -s, s * 2, s * 2, s * 0.52); q.fill();
+    for (const [a, b] of PIPS[face]) { q.fillStyle = tint(dot, -0.25); q.beginPath(); q.arc(a * s * 0.5, b * s * 0.5 - s * 0.02, s * 0.2, 0, 7); q.fill(); q.fillStyle = dot; q.beginPath(); q.arc(a * s * 0.5, b * s * 0.5 + s * 0.02, s * 0.18, 0, 7); q.fill(); }
+  });
+}
+// Kugel mit gelbem Stern, der beim Rollen mitwandert (Roller mit einem Punkt)
+export const sternRoller = () => new Roller([[0.15, -0.45, 1], [-0.5, 0.5, -1]]);
+export function starBall(c, x, y, r, color, ro) {
+  const col = COLORS[color] || color; orb(c, x, y, r, col); c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+  for (const [a, b, z] of ro.p) if (z > 0) { c.save(); c.translate(x + a * r * 0.95, y + b * r * 0.95); const w = Math.atan2(b, a); c.rotate(w); c.scale(Math.max(0.25, z), 1); c.rotate(-w); c.lineJoin = 'round'; star(c, 0, 0, r * 0.5, a * 3); c.fillStyle = c.strokeStyle = '#ffe11f'; c.lineWidth = r * 0.12; c.fill(); c.stroke(); c.restore(); }
+  c.fillStyle = 'rgba(255,255,255,.38)'; c.beginPath(); c.ellipse(x - r * 0.42, y - r * 0.5, r * 0.26, r * 0.15, -0.7, 0, 7); c.fill(); c.restore();
+}
+// Großer Schriftzug: art = 'feuer' (gelb-rot, schwarzer Rand), 'blau' (weiß mit blauem Leuchten), 'weiss'
+export function shout(c, s, x, y, t, dur, art = 'feuer', size = 60, max = 340) {
+  if (t > dur) return; const z = t < 0.12 ? 0.3 + t / 0.12 * 0.9 : t < 0.2 ? 1.2 - (t - 0.12) / 0.08 * 0.2 : 1;
+  c.save(); c.globalAlpha = Math.min(1, (dur - t) * 5); c.translate(x, y); c.scale(z, z); c.transform(1, -0.05, -0.16, 1, 0, 0); c.font = `800 ${size}px Bricolage, sans-serif`; const w = c.measureText(s).width; if (w > max) c.scale(max / w, max / w); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  if (art === 'blau') { c.shadowColor = '#1a7cff'; c.shadowBlur = size * 0.6; c.lineWidth = size * 0.2; c.strokeStyle = '#1557d8'; c.strokeText(s, 0, 0); c.shadowBlur = 0; c.lineWidth = size * 0.07; c.strokeStyle = '#7cc0ff'; c.strokeText(s, 0, 0); c.fillStyle = lin(c, 0, -size * 0.4, 0, size * 0.4, '#fff', '#fff', '#cfe6ff'); c.fillText(s, 0, 0); }
+  else if (art === 'weiss') { c.fillStyle = '#5b6472'; for (let i = 5; i > 0; i--) c.fillText(s, i * 0.5, i); c.fillStyle = lin(c, 0, -size * 0.4, 0, size * 0.4, '#fff', '#fff', '#dfe5ee'); c.fillText(s, 0, 0); }
+  else { c.lineWidth = size * 0.26; c.strokeStyle = '#120d0c'; c.strokeText(s, 0, size * 0.05); c.fillStyle = lin(c, 0, -size * 0.42, 0, size * 0.42, '#ff4a12', '#ff9d0a', '#ffe81a', '#ff9d0a'); c.fillText(s, 0, 0); c.lineWidth = size * 0.03; c.strokeStyle = 'rgba(255,250,180,.6)'; c.strokeText(s, 0, 0); }
+  c.restore();
+}

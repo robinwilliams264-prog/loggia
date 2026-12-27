@@ -75,7 +75,7 @@ export class Vier {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botTimer); }
 }
 
-// Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Pro Loch bekommt einen Punkt, wer am wenigsten Schläge brauchte.
+// Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Wer zuerst einlocht, bekommt den Punkt und das Loch ist vorbei, wie bei Plato. Allein zählen die Schläge.
 export class Golf {
   static modes = G.GOLF_MODES; static min = 2; static max = 4; static solo = true;
   constructor(o) {
@@ -85,7 +85,7 @@ export class Golf {
     const long = all.filter((i) => G.LEVELS[i].long), short = all.filter((i) => !G.LEVELS[i].long), k = (m.holes > 3 ? 2 : 1) + (m.diff === 'schwer'); // warm werden, dann lang und kurz im Wechsel, zum Schluss eine lange Bahn
     this.holes = []; for (let q = 0; q < m.holes; q++) this.holes.push((m.holes - 1 - q) % 2 === 0 && this.holes.filter((i) => G.LEVELS[i].long).length < k && q > 0 || m.holes - q <= k - this.holes.filter((i) => G.LEVELS[i].long).length ? long.pop() : short.pop());
     this.scores = Array.from({ length: this.n }, () => []);
-    this.pts = Array(this.n).fill(0);
+    this.pts = Array(this.n).fill(0); this.quick = Array(this.n).fill(0); // Schläge an gewonnenen Löchern, zählt bei Gleichstand
     this.out = Array(this.n).fill(false);
     this.hi = -1;
     this.nextHole(true);
@@ -95,6 +95,7 @@ export class Golf {
     this.hi++; this.adv = null;
     const [x, y] = this.level.tee;
     this.start = Date.now();
+    this.lead = -1;
     this.balls = this.out.map((out) => ({ x, y, on: false, strokes: 0, done: out, sunk: false }));
     this.turn = (this.first + this.hi - 1 + this.n * 2) % this.n;
     this.next(1500);
@@ -102,14 +103,14 @@ export class Golf {
   }
   // Nächster in der Reihe; wait = so lange rollt es noch
   next(wait = 0) {
-    for (let k = 0; k < this.n; k++) { this.turn = (this.turn + 1) % this.n; if (!this.balls[this.turn].done) { this.arm(G.TURN_SECS * 1000, wait); return; } }
+    if (this.lead < 0) for (let k = 0; k < this.n; k++) { this.turn = (this.turn + 1) % this.n; if (!this.balls[this.turn].done) { this.arm(G.TURN_SECS * 1000, wait); return; } }
     this.turn = -1; this.deadline = 0; clearTimeout(this.timer);
-    const min = Math.min(...this.balls.filter((_, i) => !this.out[i]).map((b) => b.strokes));
-    this.balls.forEach((b, i) => { const s = this.out[i] ? this.level.max : b.strokes; this.scores[i].push(s); if (!this.out[i] && s === min) this.pts[i]++; });
+    this.balls.forEach((b, i) => this.scores[i].push(this.out[i] ? this.level.max : b.strokes));
+    if (this.lead >= 0) { this.pts[this.lead]++; this.quick[this.lead] += this.balls[this.lead].strokes; }
     this.adv = setTimeout(() => this.card(), wait + 700);
   }
   card() {
-    this.emit({ k: 'card', hi: this.hi, scores: this.scores, pts: this.pts });
+    this.emit({ k: 'card', hi: this.hi, scores: this.scores, pts: this.pts, win: this.lead });
     this.adv = setTimeout(() => (this.hi + 1 < this.holes.length ? this.nextHole() : this.end()), 3200);
   }
   arm(ms, wait = 0) {
@@ -134,6 +135,8 @@ export class Golf {
     r.balls.forEach((q, i) => { if (!q) return; const b = this.balls[i]; b.x = q.x; b.y = q.y; b.on = q.on; if (q.sunk) b.sunk = b.done = true; });
     me.strokes = Math.min(this.level.max, me.strokes + (r.balls[p].water ? 2 : 1));
     if (me.strokes >= this.level.max) me.done = true;
+    const sunk = r.balls.map((q, i) => (q?.sunk ? i : -1)).filter((i) => i >= 0);
+    if (this.n > 1 && sunk.length) this.lead = sunk.includes(p) ? p : sunk[0]; // auch wer hineingeschossen wird, hat eingelocht
     const ids = (k) => r.balls.map((q, i) => (q?.[k] ? i : -1)).filter((i) => i >= 0);
     this.next(r.n / G.TICKS_PER_MS + 150);
     this.emit({ k: 'shot', p, vx: d.vx, vy: d.vy, tick, from, n: r.n, water: ids('water'), home: ids('home'), ...this.state() });
@@ -141,9 +144,9 @@ export class Golf {
   end() {
     if (this.over) return;
     const t = this.scores.map((s) => s.reduce((a, b) => a + b, 0)), live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-    const top = Math.max(...live.map((i) => this.pts[i])), a = live.filter((i) => this.pts[i] === top), min = Math.min(...a.map((i) => t[i])), w = a.filter((i) => t[i] === min);
+    const top = Math.max(...live.map((i) => this.pts[i])), a = live.filter((i) => this.pts[i] === top), min = Math.min(...a.map((i) => this.quick[i])), w = a.filter((i) => this.quick[i] === min);
     this.stop();
-    this.finish({ winners: w, scores: this.n > 1 ? this.pts : t, reason: a.length > w.length ? 'gleich viele Punkte, aber weniger Schläge' : 'meiste Punkte' });
+    this.finish({ winners: w, scores: this.n > 1 ? this.pts : t, reason: a.length > w.length ? 'gleich viele Punkte, aber schneller eingelocht' : 'meiste Punkte' });
   }
   forfeit(p) {
     this.out[p] = true;
@@ -166,7 +169,7 @@ export class Kicker {
     Object.assign(this, o);
     this.m = K.KICKER_MODES[this.mode];
     this.score = [0, 0]; this.shots = 0; const any = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
-    this.forms = [0, 1].map((p) => (p === this.bot ? [any(K.ATTACK), any(K.DEFENSE)] : K.cleanForm(this.picks?.[p]) || K.FORM0)); // je Seite: Angriff, Abwehr. Bleibt das ganze Spiel.
+    this.forms = [0, 1].map((p) => (p === this.bot ? [any(K.ATTACK), any(K.DEFENSE)] : K.cleanForm(this.picks?.[p])?.slice(0, 2) || K.FORM0)); this.teams = K.teams([0, 1].map((p) => K.cleanForm(this.picks?.[p]))); // je Seite: Angriff, Abwehr. Bleibt das ganze Spiel.
     this.turn = this.first % 2;
     this.kickoff();
     this.arm(this.m.secs * 1000 + 2000);
@@ -215,7 +218,7 @@ export class Kicker {
     return true;
   }
   done() { clearTimeout(this.endTimer); const r = this.res; this.res = null; if (r) this.finish(r); }
-  state() { return { pos: this.pos, turn: this.turn, deadline: this.deadline, score: this.score, left: this.m.shots - this.shots, hold: this.hold, passes: this.passes }; }
+  state() { return { teams: this.teams, pos: this.pos, turn: this.turn, deadline: this.deadline, score: this.score, left: this.m.shots - this.shots, hold: this.hold, passes: this.passes }; }
   pause() { if (this.over) return; this.left = Math.max(3000, this.deadline - Date.now()); clearTimeout(this.timer); clearTimeout(this.botTimer); this.deadline = 0; this.paused = true; }
   resume() { if (this.over) return; this.paused = false; this.arm(this.left); }
   forfeit(p) { if (this.res) { this.done(); return; } if (this.over) return; this.stop(); this.finish({ winners: [1 - p], scores: [...this.score], reason: 'aufgegeben' }); }
@@ -285,7 +288,7 @@ export class Rampe extends Lanes {
   fresh() { return { pts: [], mi: [0, 0] }; }
   valid(d) { return R.validThrow(d); }
   roll(x, { a, p }) {
-    const bon = R.bonuses(this.seed, x.mi, x.pts.length), l = R.land({ a, p }, bon);
+    const bon = R.RAMPE_MODES[this.mode].multi ? R.bonuses(this.seed, x.mi, x.pts.length) : [], l = R.land({ a, p }, bon);
     if (l.slot >= 0) x.mi[l.slot]++;
     x.pts.push(l.pts); x.total += l.pts; x.done = x.pts.length >= this.balls;
     return { roll: { a, p, bon, pts: l.pts }, ms: R.throwMs(l) };
@@ -299,21 +302,23 @@ export class Blech {
   constructor(o) {
     Object.assign(this, o);
     this.wins = S.BLECH_MODES[this.mode].wins;
-    this.kinds = Array.from({ length: this.n }, (_, i) => i % 3);
+    this.rnd ||= Math.random; this.maps = S.MAPS.map((_, i) => i).sort(() => this.rnd() - 0.5); // Felder in zufälliger Reihenfolge
+    this.kinds = Array.from({ length: this.n }, (_, i) => (i === this.bot ? Math.floor(this.rnd() * S.BOTS.length) : i));
     this.out = Array(this.n).fill(false);
     this.score = Array(this.n).fill(0);
     this.round = 0;
-    this.st = S.newRound(this.kinds, this.out.map((x) => !x), 0);
-    this.plan(0, 8000); // Zeit für die Roboterwahl
+    this.st = this.board();
+    this.plan(0, 12000); // Zeit für die Roboterwahl
   }
+  board() { return S.newRound(this.kinds, this.out.map((x) => !x), this.maps[this.round % this.maps.length]); }
   get pick() { return this.round === 0 && this.st.turn === 0; }
   plan(wait = 0, extra = 0) { this.acts = Array(this.n).fill(null); this.done = this.st.b.map((b, i) => !b.up || i === this.bot); this.arm(S.PLAN * 1000 + extra, wait); }
   arm(ms, wait = 0) { clearTimeout(this.timer); this.busy = Date.now() + wait; this.deadline = this.busy + ms; this.timer = setTimeout(() => this.fight(), wait + ms + 500); }
   input(p, d) {
     if (this.over || this.paused || this.done[p] || Date.now() < this.busy - 250) return;
     if (d.k === 'pick' && this.pick && Number.isInteger(d.b) && d.b >= 0 && d.b < S.BOTS.length) {
-      this.kinds[p] = d.b; this.st = S.newRound(this.kinds, this.out.map((x) => !x), 0); this.emit({ k: 'pick', st: this.st });
-    } else if (d.k === 'act' && S.validAct(d)) {
+      this.kinds[p] = d.b; this.st = this.board(); this.emit({ k: 'pick', st: this.st });
+    } else if (d.k === 'act' && S.validAct(d, this.st.b[p])) {
       this.acts[p] = { a: d.a, x: d.x, y: d.y }; this.done[p] = true;
       if (this.done.every(Boolean)) this.fight(); else this.emit({ k: 'ready', done: this.done }); // was geplant ist, bleibt geheim
     }
@@ -321,12 +326,12 @@ export class Blech {
   fight() {
     if (this.over || this.paused) return;
     if (this.bot >= 0 && this.st.b[this.bot].up) this.acts[this.bot] = S.botAct(this.st, this.bot);
-    const from = this.st, acts = this.acts, r = S.runFight(from, acts), up = r.st.b.map((b, i) => (b.up ? i : -1)).filter((i) => i >= 0);
-    let ms = r.n * S.DT * 1000 + 400, win = null;
-    this.st = r.st;
-    if (up.length <= 1) { // alle gleichzeitig raus: kein Punkt
-      win = up.length ? up[0] : -1; ms += 1900;
-      if (win >= 0) this.score[win]++;
+    const from = this.st, acts = this.acts, r = S.runFight(from, acts);
+    let ms = r.n * S.DT * 1000 + 400, win = null; // win = Liste der Rundensieger
+    this.st = S.spawn(r.st, this.rnd);
+    if (r.live <= 1) {
+      win = r.win; ms += 1900;
+      for (const p of win) this.score[p]++; // alle zugleich raus: jeder bekommt den Punkt
       this.round++;
       const live = this.score.map((_, i) => i).filter((i) => !this.out[i]), best = Math.max(...live.map((i) => this.score[i]));
       if (best >= this.wins || this.round >= 15) {
@@ -336,7 +341,7 @@ export class Blech {
         this.emit({ k: 'fight', from, acts, win, ...this.state() });
         return;
       }
-      this.st = S.newRound(this.kinds, this.out.map((x) => !x), this.round);
+      this.st = this.board();
     }
     this.plan(ms);
     this.emit({ k: 'fight', from, acts, win, ...this.state() });
@@ -379,7 +384,8 @@ class Duel {
 }
 export class Reversi extends Duel {
   static modes = V.REVERSI_MODES;
-  constructor(o) { super(o); this.board = V.newField(); this.secs = V.REVERSI_MODES[this.mode].secs; this.last = null; this.arm(this.secs * 1000); }
+  constructor(o) { super(o); this.board = V.newField(); this.secs = V.REVERSI_MODES[this.mode].secs; this.last = null; this.black = this.turn; // Schwarz fängt an
+    this.arm(this.secs * 1000); }
   botMove() { this.play(this.bot, V.reversiBot(this.board, this.bot)); }
   late() { const m = V.moves(this.board, this.turn); this.play(this.turn, m[Math.floor(Math.random() * m.length)]); } // Zeit um: zufälliger Zug
   input(p, d) { if (d.k === 'put' && this.ok(p)) this.play(p, d.i); }
@@ -388,15 +394,15 @@ export class Reversi extends Duel {
     const flips = V.put(this.board, p, i);
     this.last = i; this.passed = false;
     if (V.moves(this.board, 1 - p).length) this.turn = 1 - p; else if (V.moves(this.board, p).length) this.passed = true;
-    else { const [a, b] = V.count(this.board); this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Korken' }, 1600); }
+    else { const [a, b] = V.count(this.board); this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Steine' }, 1600); }
     if (!this.over) this.arm(this.secs * 1000, 500);
     this.emit({ k: 'put', p, i, flips, ...this.state() });
   }
-  state() { return { board: this.board, turn: this.turn, deadline: this.deadline, last: this.last, passed: !!this.passed }; }
+  state() { return { board: this.board, turn: this.turn, deadline: this.deadline, last: this.last, passed: !!this.passed, black: this.black }; }
 }
 export class Becher extends Duel {
   static modes = C.BECHER_MODES;
-  constructor(o) { super(o); this.total = C.BECHER_MODES[this.mode].cups; this.cups = [C.rack(this.total), C.rack(this.total)]; this.balls = C.BALLS; this.hits = 0; this.turns = 0; this.arm(25000); }
+  constructor(o) { super(o); this.total = C.BECHER_MODES[this.mode].cups; this.cups = [C.rack(this.total), C.rack(this.total)]; this.balls = C.BALLS; this.hits = 0; this.turns = 0; this.volle = [0, 0]; this.rounds = C.BECHER_MODES[this.mode].rounds || 0; this.arm(25000); }
   botMove() { this.throw(this.bot, C.tossBot(this.cups[1 - this.bot])); }
   late() { if (this.over || this.paused) return; this.balls = 1; this.after(0); this.emit({ k: 'skip', ...this.state() }); }
   input(p, d) { if (d.k === 'toss' && this.ok(p) && C.validToss(d)) this.throw(p, { a: d.a, p: d.p }); }
@@ -412,14 +418,15 @@ export class Becher extends Duel {
     if (--this.balls <= 0) { // beide getroffen: gleich noch mal
       const foe = 1 - this.turn, n = this.cups[foe].length;
       if ([1, 3, 6].includes(n) && n < this.total) this.cups[foe] = C.rack(n); // neu aufstellen
-      if (this.hits === C.BALLS) this.again = true; else this.turn = foe;
+      if (this.hits === C.BALLS) this.again = true; else { this.volle[this.turn]++; this.turn = foe; }
       this.balls = C.BALLS; this.hits = 0;
-      if (++this.turns >= C.TURNS) { const [a, b] = this.score(); this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Treffer' }, ms + 500); return; }
+      const [a, b] = this.score(), voll = this.rounds && !this.again && this.volle[0] === this.volle[1] && this.volle[0] >= this.rounds && a !== b; // bei Gleichstand gibt es Zusatzrunden
+      if (++this.turns >= C.TURNS || voll) { this.close({ winners: a === b ? [0, 1] : [a > b ? 0 : 1], scores: [a, b], reason: 'meiste Treffer' }, ms + 500); return; }
     }
     this.arm(25000, ms);
   }
   score() { return [this.total - this.cups[1].length, this.total - this.cups[0].length]; }
-  state() { return { cups: this.cups, total: this.total, turn: this.turn, balls: this.balls, again: !!this.again, deadline: this.deadline }; }
+  state() { return { cups: this.cups, total: this.total, turn: this.turn, balls: this.balls, again: !!this.again, round: Math.min(...this.volle) + 1, rounds: this.rounds, deadline: this.deadline }; }
 }
 
 // Zufall aus dem Betriebssystem, ohne schiefe Verteilung
@@ -458,7 +465,7 @@ export class Ludo {
   move(s) {
     const p = this.turn, r = this.r, ms = L.moveMs(s);
     this.pos = L.apply(this.pos, s);
-    if (L.teamHome(this.m, this.pos, s.o) >= this.m.need) this.win(s.o, `${this.m.need} Korken im Ziel`, ms + 900);
+    if (L.teamHome(this.m, this.pos, s.o) >= this.m.need) this.win(s.o, `${this.m.need} Figuren im Ziel`, ms + 900);
     else { if (r === 6 || s.hit.length || s.to === L.GOAL) { this.r = 0; this.opts = []; } else this.next(); this.plan(ms); }
     this.emit({ k: 'move', p, s, ...this.state() });
   }

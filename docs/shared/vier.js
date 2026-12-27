@@ -2,7 +2,7 @@
 export const VIER_MODES = {
   klassisch: { label: 'Klassisch', info: '7×6, vier in Reihe, 30 s pro Zug', cols: 7, rows: 6, need: 4, secs: 30 },
   blitz: { label: 'Blitz', info: '7×6, nur 7 s pro Zug', cols: 7, rows: 6, need: 4, secs: 7 },
-  joker: { label: 'Joker', info: 'Einmal pro Spiel einen Korken unten herausziehen', cols: 7, rows: 6, need: 4, secs: 30, joker: true },
+  joker: { label: 'Joker', info: 'Einmal pro Spiel eine Münze unten herausziehen', cols: 7, rows: 6, need: 4, secs: 30, joker: true },
   fuenf: { label: 'Fünfer', info: '9×7, fünf in Reihe', cols: 9, rows: 7, need: 5, secs: 30 },
 };
 export const newBoard = (m) => Array(m.cols * m.rows).fill(-1);
@@ -24,7 +24,7 @@ export function winLine(b, m, c, r) {
   }
   return null;
 }
-// Joker: eigenen untersten Korken ziehen, die Spalte rutscht nach. Liefert Gewinnlinien beider Seiten.
+// Joker: eigenen unterste Münze ziehen, die Spalte rutscht nach. Liefert Gewinnlinien beider Seiten.
 export const canPull = (b, m, c, p) => Number.isInteger(c) && c >= 0 && c < m.cols && b[c] === p;
 export function pullOut(b, m, c) {
   for (let r = 0; r < m.rows; r++) b[r * m.cols + c] = r + 1 < m.rows ? b[(r + 1) * m.cols + c] : -1;

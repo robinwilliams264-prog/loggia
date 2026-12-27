@@ -1,12 +1,13 @@
-import { h, cap, capSVG, avatarSVG, COLORS, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
+import { h, cap, capSVG, avatarSVG, COLORS, FELD, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
 import { FIGS, FIG_KEYS, figOf } from './figs.js';
-import { ATTACK, DEFENSE, FORM0, cleanForm } from './shared/kicker.js';
+import { ATTACK, DEFENSE, FORM0, TEAMS, cleanForm } from './shared/kicker.js';
+import { trikot } from './games/flaggen.js';
 import haus from './games/haus.js'; import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
 import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
 const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo, haus };
-const EMOTES = ['Stark!', 'Uff.', 'Glück!', 'Zitterst du?', 'Revanche!', 'Prost!'];
+const EMOTES = ['👏', '🔥', '😄', '😱', '👍', '🍻'];
 const app = document.getElementById('app'), netEl = document.getElementById('net');
 const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
 const user = (id) => S.lobby?.users.find((u) => u.id === id) || { name: '?', color: 'braun', balance: 0 };
@@ -210,11 +211,12 @@ async function share(url, text) {
   try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { prompt('Link zum Kopieren:', url); }
 }
 // Tischfußball: Aufstellung für Angriff und Abwehr, vor dem Spiel gewählt und dann fest
-const form = () => cleanForm((mem.form || '').split(',')) || FORM0;
+const form = () => { const f = cleanForm((mem.form || '').split(',')) || FORM0; return [f[0], f[1], f[2] || 'de']; };
 function formCard() {
   const pitch = (f, atk) => `<svg viewBox="0 0 100 82" aria-hidden="true"><rect x="1" y="1" width="98" height="80" rx="7" fill="#2f8f55"/><path d="M1 21h98M1 61h98" stroke="#fff" stroke-width="20" opacity=".07"/><g fill="none" stroke="#fff" stroke-width="1.6" opacity=".8"><path d="M4 6h92M30 81V60h40v21"/><path d="M36 6a14 14 0 0 0 28 0"/></g><path d="M34 80h32" stroke="#fff" stroke-width="3.4"/>${f.at.map(([x, y]) => `<circle cx="${(50 + x * 0.29).toFixed(1)}" cy="${(80 - y * 0.29).toFixed(1)}" r="5.6" fill="${atk ? '#f5b82e' : '#5b8def'}" stroke="#fff" stroke-width="1.6"/>`).join('')}<circle cx="50" cy="6" r="3.6" fill="#fff" stroke="#2a1f3d" stroke-width="1.3"/></svg>`;
   const row = (w, title, sub, all) => { const box = h('div', { class: 'forms', role: 'group', 'aria-label': title }, Object.entries(all).map(([k, f]) => h('button', { 'data-k': k, 'aria-pressed': String(form()[w] === k), onclick: () => { const q = form(); q[w] = k; mem.form = q.join(); fx('tap'); for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); } }, h('span', { svg: pitch(f, !w) }), h('b', {}, f.label)))); return [h('h3', {}, title), h('p', { class: 'mut fsub' }, sub), box]; };
-  return h('div', { class: 'fcard' }, row(0, 'Angriff', 'So stehen deine Korken, wenn du anstößt.', ATTACK), row(1, 'Verteidigung', 'So stehen sie, wenn die Gegenseite anstößt.', DEFENSE), h('p', { class: 'mut fsub' }, 'Beides gilt für das ganze Spiel und lässt sich danach nicht mehr ändern.'));
+  const kit = h('div', { class: 'kits', role: 'group', 'aria-label': 'Team' }, Object.entries(TEAMS).map(([k, l]) => { const cv = h('canvas', { width: 96, height: 96, 'aria-hidden': 'true' }), c = cv.getContext('2d'); c.translate(48, 48); trikot(c, k, 45); return h('button', { 'data-k': k, 'aria-pressed': String(form()[2] === k), onclick: () => { const q = form(); q[2] = k; mem.form = q.join(); fx('tap'); for (const b of kit.children) b.setAttribute('aria-pressed', String(b.dataset.k === k)); } }, cv, h('b', {}, l)); }));
+  return h('div', { class: 'fcard' }, h('h3', {}, 'Team'), kit, row(0, 'Angriff', 'So stehen deine Spieler, wenn du anstößt.', ATTACK), row(1, 'Verteidigung', 'So stehen sie, wenn die Gegenseite anstößt.', DEFENSE), h('p', { class: 'mut fsub' }, 'Beides gilt für das ganze Spiel und lässt sich danach nicht mehr ändern.'));
 }
 function sheet(game) {
   fx('tap');
@@ -255,7 +257,7 @@ function roomView() {
         Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
       empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}&f=${S.key}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
-      r.game === 'kicker' && (me?.ready ? h('p', { class: 'mut mid' }, `Deine Aufstellung: Angriff ${ATTACK[form()[0]].label}, Verteidigung ${DEFENSE[form()[1]].label}`) : formCard()),
+      r.game === 'kicker' && (me?.ready ? h('p', { class: 'mut mid' }, `Deine Aufstellung: Angriff ${ATTACK[form()[0]].label}, Verteidigung ${DEFENSE[form()[1]].label}, Team ${TEAMS[form()[2]]}`) : formCard()),
       h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { const lim = +mem.limit || 0, day = user(S.me).today || 0; if (!me?.ready && lim && r.stake && day - r.stake < -lim) { toast(`Dein Limit für heute Abend sind ${euro(lim)}. Im Profil kannst du es ändern.`); return; } fx('tap'); send({ t: 'ready', on: !me?.ready, form: form() }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
       team && host && !empty && h('button', { class: 'sec', onclick: () => { fx('tap'); send({ t: 'swap' }); } }, 'Teams tauschen'),
       r.min > 2 && empty > 0 && h('p', { class: 'mut mid' }, `Für dieses Spiel braucht ihr ${r.min} Leute.`),
@@ -272,30 +274,32 @@ function startGame(m) {
   for (const s of r.seats) colors.push(colors.includes(s.color) ? pal.find((c) => !colors.includes(c) && !r.seats.some((x) => x.color === c)) : s.color);
   const BOTS = ['roboter', 'alien', 'astro']; let nb = 0; const figs = r.seats.map((s) => (s.bot ? BOTS[nb++ % 3] : fig(s)));
   const names = r.seats.map((s) => s.name), box = h('div', { class: 'field-box' }), ctl = h('div', { class: 'ctl' }), st = h('p', { class: 'status' }), clock = h('span', { class: 'clock' }), aw = h('div', { class: 'away', hidden: true });
-  const chips = r.seats.map((s, i) => h('div', { class: 'chip' }, avatar(colors[i], figs[i], 40), h('span', { class: 'nm' }, s.uid === S.me ? 'Du' : s.name), h('b', {}, '')));
+  const felder = FELD[r.game], pal2 = r.game === 'ludo' && r.seats.length === 2 ? [felder[0], felder[2]] : m.snap.black === 1 ? [felder[1], felder[0]] : felder;
+  const chips = r.seats.map((s, i) => h('div', { class: 'chip', style: `--p:${COLORS[pal2[i]]};--pt:${/Gelb|Weiss|Orange/.test(pal2[i]) ? '#2a1f3d' : '#fff'}` }, h('div', { class: 'av' }, avatar(colors[i], figs[i], 44), h('b', {}, '')), h('span', { class: 'nm' }, s.name), s.uid === S.me ? h('span', { class: 'dran' }, 'Dein Zug') : null, h('div', { class: 'zeit' }, h('i', {})), h('span', { class: 'geld' })));
+  const mid = h('div', { class: 'vsm' }, r.seats.length === 2 ? 'VS' : '');
   const emo = h('div', { class: 'emos', hidden: true }, EMOTES.map((e, i) => h('button', { onclick: () => { send({ t: 'emote', e: i }); emo.hidden = true; } }, e)));
-  const root = h('div', { class: 'game' },
-    h('div', { class: 'gtop' }, h('button', { class: 'ghost', 'aria-label': 'Spiel verlassen', onclick: quit }, '✕'), h('div', { class: 'chips n' + chips.length }, chips), h('div', { class: 'gpot' }, r.stake ? cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 42) : null, clock)),
-    st, box, ctl, h('div', { class: 'gbot' }, !r.solo && h('button', { class: 'ghost', onclick: () => { emo.hidden = !emo.hidden; } }, 'Zuruf'), emo), aw);
+  const root = h('div', { class: 'game g-' + r.game },
+    h('div', { class: 'gtop' }, h('button', { class: 'ghost', 'aria-label': 'Spiel verlassen', onclick: quit }, '✕'), h('div', { class: 'chips n' + chips.length }, chips.length === 2 ? [chips[0], mid, chips[1]] : chips), h('div', { class: 'gpot' }, r.stake ? cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 42) : null, clock)),
+    st, box, ctl, r.solo ? null : h('div', { class: 'gbot' }, h('button', { class: 'ghost', onclick: () => { emo.hidden = !emo.hidden; } }, 'Zuruf'), emo), aw);
   if (!m.snap.again && r.seats.length > 1) { const vs = h('div', { class: 'vs n' + r.seats.length, 'aria-hidden': 'true' }, r.seats.map((s, i) => [i ? h('i', {}, r.seats.length === 2 ? 'VS' : '') : null, h('div', { style: `animation-delay:${i * 0.07}s` }, avatar(colors[i], figs[i], r.seats.length === 2 ? 112 : 84), h('b', {}, s.uid === S.me ? 'Du' : s.name))])); root.append(vs); setTimeout(() => vs.remove(), 1500); }
   app.replaceChildren(root);
-  let deadline = 0, raf, last = performance.now(), noteT;
+  let deadline = 0, span = 0, raf, last = performance.now(), noteT;
   const status = (t) => { st.textContent = t; };
   const g = S.game = {
     look: r.seats.map((s, i) => [colors[i], figs[i]]),
-    away: null, timer(d) { deadline = d; if (!d) clock.textContent = ''; },
+    away: null, timer(d) { deadline = d; span = d ? Math.max(1, d - now()) : 0; if (!d) clock.textContent = ''; root.classList.toggle('tickt', !!d); },
     say(uid, t) { const i = r.seats.findIndex((s) => s.uid === uid); if (i < 0) return; chips[i].querySelector('.bub')?.remove(); const b = h('span', { class: 'bub' }, t); chips[i].append(b); setTimeout(() => b.remove(), 2400); fx('tap'); },
     stop() { cancelAnimationFrame(raf); clearTimeout(noteT); g.v.destroy(); },
   };
-  g.v = new VIEWS[r.game]({ box, mode: r.mode, seat: m.seat, names, colors, letters: figs, figs, now, send: (d) => send({ t: 'in', d }), status,
+  g.v = new VIEWS[r.game]({ box, mode: r.mode, seat: m.seat, names, colors: r.seats.map((_, i) => pal2[i]), letters: figs, figs, now, send: (d) => send({ t: 'in', d }), status,
     note(t) { status(t); }, controls: (...e) => ctl.replaceChildren(...e),
-    setScores(s) { s.forEach((v, i) => { const b = chips[i].querySelector('b'); if (b.textContent !== String(v)) b.textContent = v; }); },
-    setTurn(i) { chips.forEach((c, k) => c.classList.toggle('turn', k === i)); }, setTimer: (d) => g.timer(d),
+    setScores(s) { s.forEach((v, i) => { const b = chips[i].querySelector('.av > b'); if (b.textContent !== String(v)) b.textContent = v; }); },
+    setTurn(i) { chips.forEach((c, k) => c.classList.toggle('turn', k === i)); }, setGeld(i, a, b) { const g = chips[i].lastChild, k = a + '|' + b; if (g.dataset.k !== k) { g.dataset.k = k; g.replaceChildren(h('u', {}, a), h('em', {}, b)); } }, setMid(...t) { mid.replaceChildren(...t.filter((q) => q !== '')); }, setTimer: (d) => g.timer(d),
     setClock(s) { clock.textContent = s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; } }, m.snap);
   const loop = (t) => {
     raf = requestAnimationFrame(loop);
     const dt = Math.min(0.05, (t - last) / 1000); last = t;
-    if (deadline) { const s = Math.max(0, Math.ceil((deadline - now()) / 1000)), txt = s > 59 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s); if (clock.textContent !== txt) { clock.textContent = txt; clock.classList.toggle('hot', s <= 5); } }
+    if (deadline) { const s = Math.max(0, Math.ceil((deadline - now()) / 1000)), txt = s > 59 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s); if (clock.textContent !== txt) { clock.textContent = txt; clock.classList.toggle('hot', s <= 5); } root.style.setProperty('--z', Math.max(0, Math.min(1, (deadline - now()) / span)).toFixed(3)); }
     aw.hidden = !g.away;
     if (g.away) aw.textContent = `${user(g.away.uid).name} ist kurz weg. Noch ${Math.max(0, Math.ceil((g.away.until - now()) / 1000))} s, dann zählt es als aufgegeben.`;
     if (dt > 0) g.v.frame(dt);

@@ -154,7 +154,7 @@ test('Minigolf zu dritt mit Aussteiger, Blechschaden löst gemeinsam auf', async
     a.send({ t: 'leave' }); await a.wait((m) => m.t === 'room' && !m.room);
     await table(a, b, { game: 'blech', mode: 'drei', stake: 0 });
     const f = [a, b].map((x) => x.wait((m) => m.d?.k === 'fight'));
-    a.send({ t: 'in', d: { k: 'act', a: 0, x: 0, y: -100 } }); b.send({ t: 'in', d: { k: 'act', a: 2, x: 0, y: 0 } });
+    a.send({ t: 'in', d: { k: 'act', a: 0, x: 0, y: -100 } }); b.send({ t: 'in', d: { k: 'act', a: 2, x: 0, y: 40 } });
     const [x, y] = await Promise.all(f); assert.deepEqual(x, y); assert.equal(x.d.acts[1].a, 2);
   } finally { app.close(); }
 });

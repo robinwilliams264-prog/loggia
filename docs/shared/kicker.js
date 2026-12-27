@@ -1,4 +1,4 @@
-// Tischfußball: abwechselnd schnipst jede Seite einen ihrer fünf Korken, der Ball muss ins gegnerische Tor.
+// Tischfußball: abwechselnd schnipst jede Seite einen ihrer fünf Spieler, der Ball muss ins gegnerische Tor.
 // Nur + - * / und Wurzel, fester Takt: Server und Handys rechnen dieselbe Bewegung.
 export const KW = 340, KH = 540, GOAL_W = 116, DR = 19, BR = 11, MAX_V = 1000, DT = 1 / 120, MAX_TICKS = 960, POST = 4;
 // Tisch-Einstellungen: Tore-Pässe-Bälle, z. B. „3-1-1“
@@ -22,8 +22,12 @@ export const DEFENSE = {
 };
 export const FORMS = { ...ATTACK, ...DEFENSE };
 export const FORM0 = ['sturm', 'mauer'];
-// Wahl vom Tisch prüfen: [Angriff, Abwehr], sonst undefined
-export const cleanForm = (f) => (Array.isArray(f) && f.length === 2 && f.every((k) => typeof k === 'string') && Object.hasOwn(ATTACK, f[0]) && Object.hasOwn(DEFENSE, f[1]) ? [f[0], f[1]] : undefined);
+// Trikots; nur fürs Auge
+export const TEAMS = { de: 'Deutschland', h96: 'Hannover', en: 'England', es: 'Spanien', fr: 'Frankreich', it: 'Italien', pt: 'Portugal', nl: 'Niederlande', tr: 'Türkei', gr: 'Griechenland', pl: 'Polen', hr: 'Kroatien', se: 'Schweden', ma: 'Marokko', ar: 'Argentinien', br: 'Brasilien' };
+// Wahl vom Tisch prüfen: [Angriff, Abwehr] und auf Wunsch das Trikot, sonst undefined
+export const cleanForm = (f) => (Array.isArray(f) && (f.length === 2 || f.length === 3) && f.every((k) => typeof k === 'string') && Object.hasOwn(ATTACK, f[0]) && Object.hasOwn(DEFENSE, f[1]) && (f.length === 2 || Object.hasOwn(TEAMS, f[2])) ? [...f] : undefined);
+// Zwei verschiedene Trikots: Wollen beide dasselbe, weicht Seite 1 aus
+export function teams(picks, rnd = Math.random) { const all = Object.keys(TEAMS), a = picks?.[0]?.[2] || 'de', w = picks?.[1]?.[2], b = w && w !== a ? w : all.filter((k) => k !== a)[Math.floor(rnd() * (all.length - 1))]; return [a, b]; }
 // Reihenfolge: 0–4 Seite 0 (Tor unten), 5–9 Seite 1 (Tor oben), danach Bälle
 export function kickoff(forms, balls = 1) {
   const o = [];
@@ -31,7 +35,7 @@ export function kickoff(forms, balls = 1) {
   if (balls === 2) o.push([KW / 2 - 40, KH / 2], [KW / 2 + 40, KH / 2]); else o.push([KW / 2, KH / 2]);
   return o;
 }
-// opt.pass: angespielter Mitspieler hält den Ball · opt.hold {d, b}: Korken d hat gerade Ball b am Fuß
+// opt.pass: angespielter Mitspieler hält den Ball · opt.hold {d, b}: Spieler d hat gerade Ball b am Fuß
 export function newShot(pos, i, vx, vy, opt = {}) {
   const s = { o: pos.map(([x, y], k) => ({ x, y, vx: 0, vy: 0, r: k < 10 ? DR : BR, m: k < 10 ? 1 : 0.45, ball: k >= 10 })), n: 0, goal: -1, over: false, hit: 0, wall: 0, i, pass: !!opt.pass, ok: {}, stuck: null };
   const a = s.o[i], h = opt.hold;

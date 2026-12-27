@@ -1,7 +1,8 @@
 // Becherwurf: Wirf den Ball in die Becher gegenüber. Wer zuerst alle trifft, gewinnt.
 export const BECHER_MODES = {
-  sechs: { label: '6 Becher', info: 'Schnelles Spiel, zwei Würfe pro Zug', cups: 6 },
-  zehn: { label: '10 Becher', info: 'Volles Dreieck, zwei Würfe pro Zug', cups: 10 },
+  zehn: { label: '5 Runden', info: '10 Becher, 5 Runden mit je zwei Würfen. Wer mehr trifft, gewinnt. Beide drin heißt zwei Bonuswürfe.', cups: 10, rounds: 5 },
+  sechs: { label: '6 Becher', info: 'Ohne Rundenlimit: Wer zuerst alle 6 Becher trifft, gewinnt', cups: 6 },
+  alle: { label: '10 Becher', info: 'Ohne Rundenlimit: Wer zuerst alle 10 Becher trifft, gewinnt', cups: 10 },
 };
 export const CUP_R = 17, FLY = 0.9, BALLS = 2, TURNS = 60;
 // Tisch: x -100…100, y 0 (vorn) … 230 (hinten). Dreieck mit der Spitze nach vorn.
