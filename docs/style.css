@@ -48,7 +48,7 @@ section { margin-bottom: 26px; }
 
 .gate { background: var(--ink); color: #fff; text-align: center; padding-top: 7vh !important; } .gate h1 { font-size: 46px; margin: 8px 0 4px; } .gate p { color: #cfc2e2; margin-bottom: 20px; }
 .gate form { background: var(--bg); color: var(--ink); border-radius: 22px; padding: 20px; text-align: left; } .gate .link { color: #fff; } .gate > .pri { background: var(--gelb); color: var(--ink); }
-.logo svg { margin: auto; } .spin svg { animation: spin 1.4s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+.logo svg { margin: auto; } .puls svg { animation: puls 1.4s ease-in-out infinite; } @keyframes puls { 50% { transform: scale(1.08); } } @keyframes spin { to { transform: rotate(360deg); } } .zeichen, .zeichen svg { display: block; }
 .field { display: block; margin-bottom: 14px; } .field > span { font-weight: 700; display: block; margin-bottom: 5px; } .field small { margin-top: 4px; }
 input:not([type]), input[type=password] { width: 100%; min-height: 48px; padding: 10px 14px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font-size: 16px; }
 .colors { display: flex; flex-wrap: wrap; gap: 4px; } .colors button { padding: 3px; border-radius: 50%; } .colors [aria-checked=true] { box-shadow: 0 0 0 3px var(--ink); }

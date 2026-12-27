@@ -15,6 +15,6 @@ console.log('artifact/dist fertig');
 // docs/ für GitHub Pages: dieselbe Fassung ohne Server, also nur Spiele gegen den Computer
 const docs = path.join(root, 'docs');
 fs.rmSync(docs, { recursive: true, force: true }); fs.cpSync(dist, docs, { recursive: true });
-fs.copyFileSync(path.join(root, 'public/icon-192.png'), path.join(docs, 'icon-192.png')); fs.writeFileSync(path.join(docs, '.nojekyll'), '');
-fs.writeFileSync(path.join(docs, 'index.html'), html.replace(/<meta name="claude:search".*\n/, '').replace('</title>', '</title>\n<link rel="icon" href="icon-192.png">\n<link rel="apple-touch-icon" href="icon-192.png">'));
+for (const n of [180, 192]) fs.copyFileSync(path.join(root, `public/loggia-${n}.png`), path.join(docs, `loggia-${n}.png`)); fs.writeFileSync(path.join(docs, '.nojekyll'), '');
+fs.writeFileSync(path.join(docs, 'index.html'), html.replace(/<meta name="claude:search".*\n/, '').replace('</title>', '</title>\n<link rel="icon" href="loggia-192.png">\n<link rel="apple-touch-icon" href="loggia-180.png">'));
 console.log('docs fertig');

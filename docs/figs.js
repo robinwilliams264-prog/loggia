@@ -44,3 +44,12 @@ export function drawFig(c, k) {
   c.lineJoin = c.lineCap = 'round';
   for (const [p, f, w, s] of paths.get(k)) { if (f !== 'none') { c.fillStyle = f; c.fill(p); } if (w) { c.lineWidth = w; c.strokeStyle = s; c.stroke(p); } }
 }
+// App-Zeichen: Quarzfrosch lehnt im Bogen der Loggia, dahinter Abendsonne. Daraus entstehen auch die Icon-Dateien (artifact/icon.mjs).
+export const logoSVG = (size = 512, rund = 112) => {
+  const bogen = 'M74 520V238A182 182 0 0 1 438 238V520Z', strahl = Array.from({ length: 12 }, (_, i) => { const a = i * Math.PI / 6, p = (q) => `${f1(256 + Math.cos(a + q) * 420)} ${f1(250 + Math.sin(a + q) * 420)}`; return `M256 250L${p(-0.13)}L${p(0.13)}Z`; }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="${size}" height="${size}" aria-hidden="true"><defs><linearGradient id="lgH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5f7e"/><stop offset=".55" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ffd23f"/></linearGradient><linearGradient id="lgW" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b3fd0"/><stop offset="1" stop-color="#43238f"/></linearGradient><clipPath id="lgB"><path d="${bogen}"/></clipPath><clipPath id="lgR"><rect width="512" height="512" rx="${rund}"/></clipPath></defs>`
+    + `<g clip-path="url(#lgR)"><path d="M0 0H512V512H0Z" fill="url(#lgW)"/><path d="${bogen}" fill="url(#lgH)" stroke="#fff4e0" stroke-width="30"/><g clip-path="url(#lgB)"><path d="${strahl}" fill="#fff" opacity=".17"/><circle cx="256" cy="250" r="142" fill="#ffe27a" opacity=".75"/></g>`
+    + `<g transform="translate(250 292) scale(3.55)">${figSVG('frosch')}</g>`
+    + `<path d="M-10 420H522V530H-10Z" fill="#fff4e0" stroke="${I}" stroke-width="13"/><path d="M0 456H512V512H0Z" fill="#e2c9a4"/>`
+    + `<g fill="#62c955" stroke="${I}" stroke-width="12"><ellipse cx="150" cy="424" rx="36" ry="25"/><ellipse cx="350" cy="424" rx="36" ry="25"/></g></g></svg>`;
+};

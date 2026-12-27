@@ -1,7 +1,7 @@
 import { h, cap, capSVG, avatarSVG, COLORS, FELD, euro, euroShort, toast, fx, prefs, setPref, mem } from './ui.js';
 import { ARTIFACT, openSocket } from './net.js';
 import { META } from './meta.js';
-import { FIGS, FIG_KEYS, figOf } from './figs.js';
+import { FIGS, FIG_KEYS, figOf, logoSVG } from './figs.js';
 import { ATTACK, DEFENSE, FORM0, TEAMS, cleanForm } from './shared/kicker.js';
 import { trikot } from './games/flaggen.js';
 import haus from './games/haus.js'; import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
@@ -86,7 +86,7 @@ function gate() {
   reg && charPick(who, color, (f, c) => { who = f; color = c; }),
   reg && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'adult', required: true }), h('span', {}, 'Ich bin mindestens 18')),
   h('button', { class: 'pri' }, reg ? 'Mitspielen' : 'Anmelden'));
-  return h('main', { class: 'gate' }, h('div', { class: 'logo', svg: capSVG('gelb', 'L', 92) }), h('h1', {}, 'Loggia'), h('p', {}, 'Minispiele unter Freunden, jeder am eigenen Handy.'), f,
+  return h('main', { class: 'gate' }, h('div', { class: 'logo', svg: logoSVG(112) }), h('h1', {}, 'Loggia'), h('p', {}, 'Minispiele unter Freunden, jeder am eigenen Handy.'), f,
     !ARTIFACT && h('button', { class: 'link', onclick: () => { mode = reg ? 'login' : 'register'; renderAll(); } }, reg ? 'Ich habe schon ein Konto' : 'Neu hier? Konto anlegen'));
 }
 const field = (label, attrs, hint) => h('label', { class: 'field' }, h('span', {}, label), h('input', attrs), hint && h('small', {}, hint));
@@ -103,11 +103,11 @@ function charPick(cur, col, set) {
 function renderAll() {
   if (stop || S.game) return;
   document.querySelector('dialog')?.close();
-  if (!S.me || !S.lobby) { app.replaceChildren(S.token ? h('main', { class: 'gate' }, h('div', { class: 'logo spin', svg: capSVG('gelb', 'L', 92) })) : gate()); return; }
+  if (!S.me || !S.lobby) { app.replaceChildren(S.token ? h('main', { class: 'gate' }, h('div', { class: 'logo puls', svg: logoSVG(112) })) : gate()); return; }
   if (S.room) { app.replaceChildren(roomView()); return; }
   const me = user(S.me);
   app.replaceChildren(
-    h('header', { class: 'top' }, h('div', { class: 'brand' }, cap('gelb', 'L', 34), h('b', {}, 'Loggia')),
+    h('header', { class: 'top' }, h('div', { class: 'brand' }, h('span', { class: 'zeichen', svg: logoSVG(38) }), h('b', {}, 'Loggia')),
       h('button', { class: 'bal', id: 'bal', 'aria-label': 'Zur Kasse', onclick: () => go('kasse') }, balText(me.balance))),
     h('main', { id: 'main', class: 'tab-' + S.tab }, tabs[S.tab]()),
     h('nav', {}, Object.entries({ hof: 'Loggia', ...(!ARTIFACT && { freunde: 'Freunde' }), chat: 'Chat', kasse: 'Kasse', profil: 'Profil' }).map(([k, l]) => h('button', { 'aria-current': S.tab === k ? 'page' : null, 'data-tab': k, onclick: () => go(k) }, l))));
@@ -200,7 +200,7 @@ function installCard(force) {
   if (installed || (mem.noInstall && !force)) return null;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (!ios && !askInstall && !/Android/.test(navigator.userAgent)) return null;
-  return h('div', { class: 'install' }, h('img', { src: '/icon-192.png', alt: '', width: 52, height: 52 }), h('div', { class: 'grow' }, h('b', {}, 'Loggia als App'),
+  return h('div', { class: 'install' }, h('img', { src: '/loggia-192.png', alt: '', width: 52, height: 52 }), h('div', { class: 'grow' }, h('b', {}, 'Loggia als App'),
     h('small', {}, askInstall ? 'Mit eigenem Symbol auf deinem Handy.' : ios ? 'In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“. Danach in der App mit Name und PIN anmelden.' : 'Im Browser-Menü auf „App installieren“ oder „Zum Startbildschirm“ tippen.')),
     askInstall && h('button', { class: 'pri sm', onclick: async () => { const e = askInstall; askInstall = null; await e.prompt(); refresh(); } }, 'Installieren'), !force && h('button', { class: 'sec sm', onclick: () => { mem.noInstall = 1; refresh(); } }, 'Später'));
 }
