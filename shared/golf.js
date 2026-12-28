@@ -9,10 +9,11 @@ export const GOLF_MODES = {};
 for (const n of [3, 5]) GOLF_MODES[n] = { holes: n, label: `${n} Löcher`, info: 'Zufällige Bahnen, mal leicht, mal knifflig' };
 export const TURN_SECS = 25;
 
-// Loch: Über der Öffnung fällt der Ball (GRAV). Erst wenn er so tief ist wie sein Halbmesser, ist er drin.
-// Zu schnell heißt: Er ist drüben, bevor er tief genug gefallen ist.
+// Loch: z = wie tief der Ball unter der Grasfläche ist (negativ: er hüpft). Über der Öffnung fällt er frei, an der runden Kante liegt er auf.
+// Daraus ergibt sich alles Weitere von selbst: Wer langsam und am Rand kommt, kreist auf der Kante und dreht sich hinein oder kullert wieder heraus,
+// wer schnell kommt, schlägt an die hintere Kante und hüpft drüber. Drin ist er, wenn seine Mitte unter der Kante liegt.
 export const DEEP = BALL;
-const GRAV = 900, TILT = 320, LIP = 1.2;
+const GRAV = 1500, ROLL = 0.62, KIPP = 34, LIP = 1.2, MULDE = 5; // ROLL: rollend zieht es ihn langsamer hinein; MULDE: rund ums Loch ist das Grün leicht eingedrückt
 
 const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 // Bogen aus Vierteln q0…q1 im Uhrzeigersinn: 0 rechts, 1 unten, 2 links, 3 oben. Ohne Winkelfunktionen, damit alle Geräte dieselben Banden haben.
@@ -142,14 +143,15 @@ export function spinAt(m, tick) {
   return { x, y, w: 2 / n * 960 / m.period };
 }
 
-export const newShot = (x, y, vx, vy, tick) => ({ x, y, x0: x, y0: y, vx, vy, tick, n: 0, over: false, sunk: false, water: false, hit: 0, air: 0, loose: false, fresh: true, reset: false, z: 0, vz: 0, lip: 0 });
+export const newShot = (x, y, vx, vy, tick) => ({ x, y, x0: x, y0: y, vx, vy, tick, n: 0, over: false, sunk: false, water: false, hit: 0, air: 0, loose: false, fresh: true, reset: false, z: 0, vz: 0, lip: 0, rum: 0, raus: 0, zeit: 0, innen: false });
 
 // Ein Zeitschritt. s.hit > 0 meldet einen Aufprall (für Ton/Vibration).
 export function stepShot(l, s) {
   if (s.over) return;
   s.n++;
   s.hit = 0;
-  s.jump = false; s.stuck = false; s.lip = 0;
+  s.jump = false; s.stuck = false; s.lip = 0; s.raus = 0;
+  if (s.innen && s.rum > 0.7) { s.zeit += s.rum > 2.2 ? 0.48 : (s.rum - 0.7) * 0.32; if (s.zeit >= 1) { s.zeit -= 1; return; } } // dreht er auf der Kante, wird es spannend langsam
   if (s.fresh) for (const z of l.gum || []) if (inZone(z, s.x, s.y)) { s.vx *= 0.6; s.vy *= 0.6; s.loose = true; break; } // losreißen kostet Kraft
   s.fresh = false;
   s.x += s.vx * DT; s.y += s.vy * DT;
@@ -233,20 +235,32 @@ export function stepShot(l, s) {
   let loch = l.hole, hx = loch[0] - s.x, hy = loch[1] - s.y;
   for (const q of l.holes || []) { const a = q[0] - s.x, b = q[1] - s.y; if (a * a + b * b < hx * hx + hy * hy) { loch = q; hx = a; hy = b; } } // das nächste Loch zählt
   const hd = Math.sqrt(hx * hx + hy * hy);
-  if (hd < HOLE && s.n < MAX_TICKS) { // über dem Loch: fallen und zur Mitte kippen
-    s.vz += GRAV * DT; s.z += s.vz * DT;
-    s.vx += hx / HOLE * TILT * DT; s.vy += hy / HOLE * TILT * DT;
+  if (hd < HOLE && s.n < MAX_TICKS + 720) {
+    const e = HOLE - hd, nx = hd > 0 ? hx / hd : 0, ny = hd > 0 ? hy / hd : 0; // e: so weit ragt die Mitte über die Kante, n zeigt zur Lochmitte
+    s.vz += GRAV * DT; s.z += s.vz * DT; s.innen = true;
+    const h = e < BALL ? Math.sqrt(BALL * BALL - e * e) : 0;
+    if (e < BALL && s.z >= BALL - h) { // liegt auf der Kante auf
+      const a = e / BALL, b = h / BALL, vn = (s.vx * nx + s.vy * ny) * a - s.vz * b; // Tempo von der Kante weg
+      s.z = BALL - h;
+      if (vn < 0) { const k = (vn < -60 ? 1.18 : 1) * -vn; s.vx += nx * a * k; s.vy += ny * a * k; s.vz -= b * k; if (vn < -45) s.lip = -vn; }
+      s.vx -= nx * GRAV * a * b * (1 - ROLL) * DT; s.vy -= ny * GRAV * a * b * (1 - ROLL) * DT;
+      s.vx += nx * KIPP * DT; s.vy += ny * KIPP * DT;
+      const vt = s.vx * ny - s.vy * nx; s.rum += (vt < 0 ? -vt : vt) * DT / (hd > 4 ? hd : 4);
+      const w = Math.sqrt(s.vx * s.vx + s.vy * s.vy); if (w > 0) { const k = 1 - (16 / w + 0.35) * DT; s.vx *= k > 0 ? k : 0; s.vy *= k > 0 ? k : 0; } // rollt auf der Kante fast ungebremst
+    }
     if (s.z >= DEEP) { s.vx = s.vy = 0; s.sunk = s.over = true; }
     return;
   }
-  if (s.z > 0) { // an der hinteren Kante: herausspringen kostet Schwung, wer zu tief ist, prallt zurück
-    const nx = -hx / hd, ny = -hy / hd, out = s.vx * nx + s.vy * ny, sl = s.vx * ny - s.vy * nx, e = out * out + 0.45 * sl * sl - 2 * GRAV * s.z; // wer nur streift, rutscht leichter wieder heraus
-    s.lip = out > 1 ? out : 1;
-    const to = e > 0 ? Math.min(0.92 * out, Math.sqrt(e)) : -0.35 * out;
-    s.vx += (to - out) * nx; s.vy += (to - out) * ny;
-    if (e > 0) s.z = s.vz = 0; else { s.x = loch[0] + nx * (HOLE - 0.2); s.y = loch[1] + ny * (HOLE - 0.2); }
-    v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
-  } else if (hd < HOLE + LIP && fr <= FRICTION) { s.vx += hx / hd * 210 * DT; s.vy += hy / hd * 210 * DT; slope = true; v = Math.sqrt(s.vx * s.vx + s.vy * s.vy); } // liegt auf der Kante und kippt
+  if (s.innen) { s.innen = false; s.raus = v > 1 ? v : 1; s.gedreht = s.rum; s.rum = s.zeit = 0; } // wieder draußen
+  if (s.z !== 0 || s.vz !== 0) { // hüpft noch
+    s.vz += GRAV * DT; s.z += s.vz * DT;
+    if (s.z >= 0) { s.z = 0; s.vz = s.vz > 70 ? -0.3 * s.vz : 0; }
+    if (s.z < -0.6) return;
+  }
+  if (hd < HOLE + MULDE && fr <= FRICTION) {
+    const k = (hd < HOLE + LIP ? 210 : 150 * (HOLE + MULDE - hd) / MULDE) * DT; s.vx += hx / hd * k; s.vy += hy / hd * k;
+    if (hd < HOLE + LIP) slope = true; v = Math.sqrt(s.vx * s.vx + s.vy * s.vy); // liegt auf der Kante und kippt
+  }
   const platsch = l.frei && !imGruen(l, s.x, s.y) ? [1] : (l.water || []).filter((z) => inZone(z, s.x, s.y));
   if (platsch.length) {
     s.wx = s.x; s.wy = s.y; s.x = s.x0; s.y = s.y0; s.vx = s.vy = 0; s.water = s.reset = s.over = true; return;
@@ -280,7 +294,7 @@ export function stepWorld(w) {
   if (w.over) return;
   const { b } = w;
   w.knock = 0;
-  for (const s of b) if (s) { s.hit = 0; s.pipe = s.jump = s.stuck = false; s.lip = 0; if (!s.over) { s.n = w.n; stepShot(w.l, s); } }
+  for (const s of b) if (s) { s.hit = 0; s.pipe = s.jump = s.stuck = false; s.lip = s.raus = 0; if (!s.over) { s.n = w.n; stepShot(w.l, s); } }
   w.n++;
   for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
     const p = b[i], q = b[j];

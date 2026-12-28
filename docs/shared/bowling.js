@@ -12,9 +12,10 @@ const validLine = (q) => q === undefined || (Array.isArray(q) && q.length <= QMA
 export const validRoll = (d) => validLine(d.q) && [d.x, d.a, d.v, d.s].every(Number.isInteger) && d.x >= BR && d.x <= LW - BR && Math.abs(d.a) <= 320 && d.v >= 380 && d.v <= 900 && Math.abs(d.s) <= 30; // Drall in Zehnteln
 
 const FLY = 730; // zu hart getroffen: Der Pin springt über die anderen hinweg, statt sie umzuwerfen
+export const KIPP = 13, KDAUER = 170; // ab dieser Stärke kippt ein wackelnder Pin um, so viele Schritte später
 export function newRoll(d, standing) {
   return { n: 0, over: false, hit: 0, gutter: 0, q: d.q?.length ? [d.x * 10, ...d.q] : null, a: d.a, ball: { x: d.x, y: FOUL, vx: d.a, vy: -d.v, s: d.s, m: 5, r: BR },
-    pins: PINS.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, m: 1, r: PR, up: standing[i], gone: !standing[i], wob: 0, fly: 0 })) };
+    pins: PINS.map(([x, y], i) => ({ x, y, vx: 0, vy: 0, m: 1, r: PR, up: standing[i], gone: !standing[i], wob: 0, fly: 0, kipp: 0, kx: 0, ky: 0 })) };
 }
 export function stepRoll(w) {
   if (w.over) return;
@@ -56,9 +57,11 @@ export function stepRoll(w) {
       if (q.gone || (p.up && q.up) || p.fly > 0 || q.fly > 0) continue;
       // Umgefallene Pins liegen quer und räumen breiter ab.
       const h = collide(p, q, p.up || q.up ? PR + 15 : PR * 1.5);
-      if (h > 34) { p.up = q.up = false; if (h > w.hit) w.hit = h; } else if (h > 0) p.wob = q.wob = 1; // nur angetippt: wackelt und bleibt stehen
+      if (h > 34) { p.up = q.up = false; if (h > w.hit) w.hit = h; } else if (h > 0) { // nur angetippt: wackelt und bleibt stehen, etwas fester: wackelt und kippt dann doch noch um
+        for (const [z, o] of [[p, q], [q, p]]) if (z.up) { z.wob = 1; if (h > KIPP && !z.kipp) { z.kipp = KDAUER; z.kx = (z.x - o.x) * 1.6; z.ky = (z.y - o.y) * 1.6; } } }
     }
     if (p.fly > 0) p.fly--;
+    if (p.kipp > 0 && p.up) { moving = true; if (--p.kipp === 0) { p.up = false; p.vx = p.kx; p.vy = p.ky; } }
     p.x += p.vx * BDT; p.y += p.vy * BDT;
     const v = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
     if (v > 0) { const f = Math.max(0, v - 330 * BDT) / v; p.vx *= f; p.vy *= f; if (v > 6) moving = true; }

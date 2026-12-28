@@ -14,7 +14,8 @@ export function rack(n) {
 export const validToss = (d) => Number.isInteger(d.a) && Number.isInteger(d.p) && Math.abs(d.a) <= 1000 && d.p >= 0 && d.p <= 1000;
 // Sauber in die Öffnung: drin. Auf dem Rand springt der Ball weiter und kann noch reinfallen, auch in den Nachbarbecher.
 // Zu kurz geworfen hüpft er einmal auf dem Tisch auf; fällt er danach genau in einen Becher, zählt das auch.
-export const HOP = 0.38, OPEN = 11.5;
+// Trifft er den Rand innen, läuft er erst im Kreis darauf herum (kreis = Weg im Bogenmaß) und fällt dann hinein: Je knapper, desto länger.
+export const HOP = 0.38, KREIS = 0.95, OPEN = 11.5;
 export function toss(cups, { a, p }) {
   const y = 20 + p * 0.21, x = (a / 1000) * (50 + y * 0.45);
   let hit = -1, rim = -1, best = 1e9, x2 = x, y2 = y, table = false;
@@ -25,7 +26,8 @@ export function toss(cups, { a, p }) {
     cups.forEach(([cx, cy], i) => { if (hit < 0 && (x2 - cx) * (x2 - cx) + (y2 - cy) * (y2 - cy) < (table ? 81 : 110)) hit = i; });
   }
   const hop = rim >= 0 || (table && hit >= 0);
-  return { x, y, hit, rim, x2, y2, table, hop, ms: (FLY + (hop ? HOP : 0) + 0.65) * 1000 };
+  const kreis = rim >= 0 && hit === rim ? 5 + (best - OPEN) * 1.6 : 0;
+  return { x, y, hit, rim, x2, y2, table, hop, kreis, ms: (FLY + (kreis ? KREIS : hop ? HOP : 0) + 0.65) * 1000 };
 }
 export function tossBot(cups) {
   const [cx, cy] = cups[Math.floor(Math.random() * cups.length)], y = cy + (Math.random() - 0.5) * 38, x = cx + (Math.random() - 0.5) * 34;

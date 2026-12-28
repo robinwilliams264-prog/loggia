@@ -1,4 +1,4 @@
-import { LW, FOUL, BR, QS, QMAX, BOWL_MODES, newRoll, stepRoll, scoreCard } from '../shared/bowling.js';
+import { KDAUER, LW, FOUL, BR, QS, QMAX, BOWL_MODES, newRoll, stepRoll, scoreCard } from '../shared/bowling.js';
 import { Roller, rolling, Stage, fx, swipe, flick, rr, orb, lin, stamp, shout, Sparks } from '../ui.js';
 // Echte Perspektive: Gerade Läufe bleiben auch auf dem Schirm gerade. Die Ansicht richtet sich nach dem Bildschirm (ansicht), OBEN verdeckt die Kopfzeile.
 let W = 360, H = 640, OBEN = 90, CX = 180, U = -189, V = 513; const K0 = 0.66, KF = 1.42, D = FOUL * K0 / (KF - K0), A = D * KF; // K0/KF: Maßstab hinten und an der Foullinie
@@ -49,7 +49,7 @@ export default class {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     if (an) {
       an.acc += dt * 240;
-      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 220) fx('crash', an.w.hit / 800); else if (an.w.hit > 14) fx('pin', an.w.hit / 220); for (const p of an.w.pins) { if (p.wob === 1) { p.wob = 0.99; p.wt = 0; if (p.up) fx('pin', 0.3); } if (p.fly > 0 && !p.ht) p.ht = 0.001; } if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
+      while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 220) fx('crash', an.w.hit / 800); else if (an.w.hit > 14) fx('pin', an.w.hit / 220); for (const p of an.w.pins) { if (p.kipp === 1) fx('pin', 0.7); if (p.wob === 1) { p.wob = 0.99; p.wt = 0; if (p.up) fx('pin', 0.3); } if (p.fly > 0 && !p.ht) p.ht = 0.001; } if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
       if (!an.w.over && !an.w.gutter && an.w.ball.y > -60) rolling(0.35 + 0.65 * (FOUL - an.w.ball.y) / FOUL, 210); else if (an.w.gutter && !an.w.over) rolling(0.8, 130);
       if (an.w.over && !an.f) { an.f = 0.001; if (an.w.pins.some((p) => !p.gone && !p.up)) an.hold = 1.15; } if (an.f) an.f += dt;
       if (an.f > 0.2 && an.d && !an.sagt) { // Ergebnis sofort zeigen, während hinten aufgeräumt wird
@@ -139,7 +139,8 @@ export default class {
     const mal = (z) => stamp(c, 'kegel' + z.toFixed(2), 0, -36 * z, 28 * z, 78 * z, (q) => { q.translate(0, 36 * z); this.kegel(q, z); });
     if (up && !hoch) { c.save(); c.globalAlpha = 0.17; c.translate(x, y + 1); c.scale(1, -0.55); mal(k); c.restore(); } // Spiegelung im Lack
     c.save(); c.translate(x, y);
-    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.3 + ((p.x * 7) % 5) / 12); p.lie = Math.min(1, (p.lie || 0) + 0.1); c.translate(0, -8 * k * p.lie); c.rotate(p.rot * sanft(p.lie)); } else if (p.wt < 1.1) c.rotate(Math.sin(p.wt * 26) * 0.14 * (1 - p.wt / 1.1));
+    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.3 + ((p.x * 7) % 5) / 12); p.lie = Math.min(1, (p.lie || 0) + 0.1); c.translate(0, -8 * k * p.lie); c.rotate(p.rot * sanft(p.lie)); } else if (p.kipp > 0) { const u = 1 - p.kipp / KDAUER; c.rotate(Math.sin(u * u * 9 + u * 9) * (0.08 + 0.16 * u) * (1 - u * u * u) + (p.kx < 0 ? -1 : 1) * 0.5 * u ** 5); } // wackelt immer stärker und kippt
+    else if (p.wt < 1.1) c.rotate(Math.sin(p.wt * 26) * 0.14 * (1 - p.wt / 1.1));
     mal(k); c.restore();
   }
   raeumer(c, y, auf) { // Balken der Pinmaschine, kommt von oben herunter

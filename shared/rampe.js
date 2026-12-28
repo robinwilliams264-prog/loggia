@@ -64,4 +64,4 @@ export function land({ a, p }, bon = []) {
 export const PATH_MS = EVERY * STEP_MS; // Abstand zweier Punkte im Weg
 export const FLY_MS = 900; // Anlauf und Flug; danach die Rollzeit aus land().ms und ein kurzer Ausklang
 export { STEP_MS };
-export const throwMs = (l) => FLY_MS + l.ms + 330;
+export const throwMs = (l) => FLY_MS + l.ms + 450;

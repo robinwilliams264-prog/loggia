@@ -88,11 +88,13 @@ export default class {
       if (w.knock > 12) { fx('clack', w.knock / 300); if (w.knock > 220) this.shake = 0.12; this.sp.add(w.kx, w.ky, 7, ['#fff', '#ffd23f'], 100, { r: 2.2, life: 0.35, g: 0 }); }
       w.b.forEach((s, i) => {
         if (!s) return;
-        if (s.lip && !s.sunk) {
-          if (s.z > 0) fx('rattle'); else { fx('lip', s.lip / 300); this.sp.add(s.x, s.y, 5, ['#fff', '#d9f2dc'], 60, { r: 1.6, life: 0.3 }); }
-          if (!s.z && !this.over && i === w.p) { this.over = true; this.tip = { t: 0, s: s.lip > 150 ? (i === this.seat ? 'Zu fest, drüber gerollt!' : 'Drüber gerollt!') : 'Knapp! Von der Kante abgelenkt' }; }
+        if (s.lip && !s.sunk) fx('rattle');
+        if (s.innen && s.rum > (s.takt || 0) + 0.8) { s.takt = s.rum; fx('kante', Math.min(1, s.rum / 8)); } // kreist auf der Kante: leises, schneller werdendes Kullern
+        if (s.raus && !s.sunk) {
+          s.takt = 0; fx('lip', s.raus / 300); this.sp.add(s.x, s.y, 5, ['#fff', '#d9f2dc'], 60, { r: 1.6, life: 0.3 });
+          if (!this.over && i === w.p) { this.over = true; this.tip = { t: 0, s: s.gedreht > 2.4 ? 'Autsch, wieder rausgedreht!' : s.raus > 170 ? 'Zu fest, drüber gerollt!' : 'Knapp! Von der Kante abgelenkt' }; }
         }
-        if (s.sunk && !was[i]) { fx('sink'); this.rein = { t: 0, s: this.b[i].strokes <= 1 ? 'Ass!' : 'Drin!' }; this.b[i].pop = 0.6; this.sp.add(s.x, s.y, 26, ['#f5b82e', '#fff', COLORS[this.colors[i]]], 150, { up: 60 }); }
+        if (s.sunk && !was[i]) { fx('sink'); this.rein = { t: 0, s: i === w.p && !this.b[i].strokes ? 'Ass!' : s.rum > 2.4 ? 'Reingedreht!' : 'Drin!' }; this.b[i].pop = 0.6; this.sp.add(s.x, s.y, 26, ['#f5b82e', '#fff', COLORS[this.colors[i]]], 150, { up: 60 }); }
         if (s.reset && !was[i]) { fx('splash'); this.sp.add(s.wx ?? s.x, s.wy ?? s.y, 24, ['#fff', '#9fd0ff', '#5aa5ee'], 110, { up: 70 }); }
         if (s.over || was[i]) return;
         if (s.jump) { fx('power', 0.8); this.sp.add(s.x, s.y, 10, ['#fff', '#ffd23f'], 90, { g: 0 }); }
@@ -103,7 +105,7 @@ export default class {
       });
     }
     const f = Math.max(0, Math.min(1, this.vt - w.tick - w.n)) / 240; // zwischen zwei Rechenschritten weiterschieben
-    w.b.forEach((s, i) => { const b = this.b[i]; if (!s) return; const x = s.x + (s.over ? 0 : s.vx * f), y = s.y + (s.over ? 0 : s.vy * f); if (b.on) b.sp.roll(x - b.x, y - b.y, BALL * 1.6); b.x = x; b.y = y; b.on = true; b.sim = s; b.gone = s.reset || s.sunk; if (!s.over) { b.trail.push([s.x, s.y]); if (b.trail.length > 16) b.trail.shift(); } });
+    w.b.forEach((s, i) => { const b = this.b[i]; if (!s) return; const still = s.over || s.innen, x = s.x + (still ? 0 : s.vx * f), y = s.y + (still ? 0 : s.vy * f); if (b.on) b.sp.roll(x - b.x, y - b.y, BALL * 1.6); b.x = x; b.y = y; b.on = true; b.sim = s; b.gone = s.reset || s.sunk; if (!s.over) { b.trail.push([s.x, s.y]); if (b.trail.length > 16) b.trail.shift(); } });
     const me = w.b[w.p]; if (me && !me.over && !(me.air > 0)) { // Untergrund hören und spüren
       const v = Math.hypot(me.vx, me.vy), on = (k) => (this.l[k] || []).some((z) => inZone(z, me.x, me.y)), sand = on('sand');
       rolling(v / 500, sand ? 2600 : on('ice') ? 1500 : 380); if (sand && v > 30 && w.n - (this.gr || 0) > 14) { this.gr = w.n; fx('grit'); this.sp.add(me.x, me.y, 2, ['#efd595', '#c79f55'], 50, { r: 1.7, life: 0.35 }); } else if (w.n < (this.gr || 0)) this.gr = 0;
@@ -141,22 +143,24 @@ export default class {
   sightline(c, l, v, tick) {
     const w = newWorld(l, this.b, this.seat, v.vx, v.vy, tick), s = w.b[this.seat], p = Math.hypot(v.vx, v.vy) / VMAX, ux = v.vx / VMAX / p, uy = v.vy / VMAX / p, col = heat(p), x0 = s.x, y0 = s.y;
     c.lineCap = 'round'; for (const [q, z] of [['rgba(18,12,31,.4)', 9], ['rgba(255,255,255,.75)', 5]]) { c.strokeStyle = q; c.lineWidth = z; c.beginPath(); c.moveTo(x0 - ux * 11, y0 - uy * 11); c.lineTo(x0 - ux * (13 + 44 * p), y0 - uy * (13 + 44 * p)); c.stroke(); }
-    const [max, stub] = this.sight, parts = [[[x0 + ux * 11, y0 + uy * 11]]], hits = [], ab = []; let x = x0, y = y0, end = '', weg = 0;
-    for (let n = 0; n < max && !w.over; n++) {
-      stepWorld(w); const d = Math.hypot(s.x - x, s.y - y); if (d > 25 && !ab.length) parts.push([]); x = s.x; y = s.y;
+    const [max, stub] = this.sight, parts = [[[x0 + ux * 11, y0 + uy * 11]]], hits = [], ab = []; let x = x0, y = y0, end = '', weg = 0, tmp = null, loch = null;
+    for (let n = 0; (n < max || (tmp && n < max + 1500)) && !w.over; n++) {
+      stepWorld(w);
+      if (s.innen) { if (!tmp) { tmp = []; loch = this.loch(s.x, s.y); } tmp.push([s.x, s.y]); if (s.sunk) end = s.rum > 2.4 ? 'knapp' : 'loch'; if (end) break; continue; } // über dem Loch: grün = sicher drin, gelb = so knapp, dass er auf der Kante kreist
+      if (tmp) { if (s.gedreht > 1.6) { end = 'knapp'; break; } if (!ab.length) parts.at(-1).push(...tmp.filter((_, i) => i % 3 === 0)); [x, y] = [s.x, s.y]; tmp = null; }
+      const d = Math.hypot(s.x - x, s.y - y); if (d > 25 && !ab.length) parts.push([]); x = s.x; y = s.y;
       if (ab.length) { ab.push([x, y]); if (d > 25 || w.knock || s.sunk || s.reset || s.hit > 3 || (weg += d) > stub) break; continue; } // nach der ersten Bande nur noch ein kurzer Ansatz
       if (Math.hypot(x - x0, y - y0) > 11 || n > 60) parts.at(-1).push([x, y]);
       if (w.knock) { end = 'ball'; break; }
-      if (s.sunk) { end = 'loch'; break; }
       if (s.reset) { end = 'wasser'; break; }
       if (s.hit > 3) { hits.push([x, y]); ab.push([x, y]); end = 'bande'; }
     }
     if (w.over && !end) end = 'liegt';
-    parts.forEach((q, i) => aimLine(c, q, col, 3.6, i === parts.length - 1 && !['ball', 'loch', 'bande', 'liegt'].includes(end)));
+    parts.forEach((q, i) => aimLine(c, q, col, 3.6, i === parts.length - 1 && !['ball', 'loch', 'knapp', 'bande', 'liegt'].includes(end)));
     for (let i = 1; i < ab.length; i++) { c.strokeStyle = `rgba(255,255,255,${0.6 * (1 - i / ab.length)})`; c.lineWidth = 3; c.beginPath(); c.moveTo(...ab[i - 1]); c.lineTo(...ab[i]); c.stroke(); }
     c.lineWidth = 2; for (const [a, b] of hits) { c.fillStyle = 'rgba(255,255,255,.35)'; c.strokeStyle = '#fff'; c.beginPath(); c.arc(a, b, BALL, 0, 7); c.fill(); c.stroke(); } // hier berührt der Ball die Bande
     if (end === 'liegt') { c.fillStyle = 'rgba(255,255,255,.4)'; c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, BALL, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, BALL + 6, 0, 7); c.stroke(); }
-    if (end === 'loch') { const q = this.loch(s.x, s.y); c.strokeStyle = '#7ee08a'; c.lineWidth = 4; c.beginPath(); c.arc(q[0], q[1], HOLE + 6 + Math.sin(this.t * 8) * 1.5, 0, 7); c.stroke(); }
+    if ((end === 'loch' || end === 'knapp') && loch) { const q = loch; c.strokeStyle = end === 'loch' ? '#7ee08a' : '#ffd23f'; c.lineWidth = 4; c.beginPath(); c.arc(q[0], q[1], HOLE + 6 + Math.sin(this.t * 8) * 1.5, 0, 7); c.stroke(); }
     if (end === 'ball') {
       c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, BALL, 0, 7); c.stroke();
       w.b.forEach((q, i) => { if (q && i !== this.seat && !q.over) { const u = Math.hypot(q.vx, q.vy) || 1, z = 20 + 40 * Math.min(1, u / 400); aimLine(c, [[q.x, q.y], [q.x + q.vx / u * z, q.y + q.vy / u * z]], '#fff', 3); } });
@@ -169,13 +173,13 @@ export default class {
     if (b.pop > 0) b.pop -= dt; else if (b.sunk || (this.w && b.gone) || (b.done && !sim)) return;
     if (!b.on && !turn) return; // wartet noch neben der Bahn
     let [x, y] = this.spot(i);
-    const z = b.pop > 0 ? 1 : Math.min(1, (sim?.z || 0) / DEEP); // im Loch: rutscht zur Mitte, wird kleiner und dunkler
+    const z = b.pop > 0 ? 1 : Math.min(1, Math.max(0, sim?.z || 0) / DEEP); // im Loch: rutscht zur Mitte, wird kleiner und dunkler
     if (z > 0) {
       const [hx, hy] = this.loch(x, y), u = b.pop > 0 ? 1 - b.pop / 0.6 : 0, k = Math.min(1, u * 2.4), R = BALL * (1 - 0.12 * z - 0.45 * u), px = x + (hx - x) * k, py = y + (hy - y) * k + 3 * u;
       c.save(); if (z > 0.3) { c.beginPath(); c.arc(hx, hy, HOLE + (1 - z) * 9, 0, 7); c.clip(); } this.skin(c, b, px, py, R, col); c.fillStyle = `rgba(0,0,0,${0.35 * z + 0.6 * u})`; c.beginPath(); c.arc(px, py, R + 1.4, 0, 7); c.fill(); c.restore(); return;
     }
     b.trail.forEach(([p, q], k) => { c.globalAlpha = k * 0.03; c.fillStyle = tint(col, 0.5); c.beginPath(); c.arc(p, q, r * k / 16, 0, 7); c.fill(); }); c.globalAlpha = 1;
-    const up = sim?.air > 0 ? Math.sin(sim.air / 100 * Math.PI) : 0; if (up) r *= 1 + up * 0.7;
+    const up = sim?.air > 0 ? Math.sin(sim.air / 100 * Math.PI) : Math.min(0.5, Math.max(0, -(sim?.z || 0)) / 26); if (up) r *= 1 + up * 0.7;
     c.fillStyle = 'rgba(0,0,0,.32)'; c.beginPath(); c.arc(x + 2, y + 3.5, r, 0, 7); c.fill();
     if (turn && !this.drag) { const q = 13 + 3 * Math.sin(this.t * 5); c.strokeStyle = mine ? 'rgba(255,255,255,.85)' : 'rgba(255,255,255,.45)'; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, q, 0, 7); c.stroke(); }
     c.save(); c.translate(0, -up * 26); this.skin(c, b, x, y, r, col);

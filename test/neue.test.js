@@ -308,6 +308,9 @@ test('Minigolf: nur mit richtiger Kraft ins Loch, am Rand wird es enger, jedes v
   const l = { tee: [180, 550], hole: [180, 300], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]] };
   const rein = (off, b = l) => { let n = 0; for (let v = 100; v <= 600; v += 5) if (GG.runShot(b, 180 + off, 400, 0, -v, 0).sunk) n++; return n; };
   assert.ok(GG.runShot(l, 180, 400, 0, -200, 0).sunk); const s = GG.runShot(l, 180, 400, 0, -600, 0); assert.ok(!s.sunk && s.n > 100, 'zu fest rollt drüber');
+  // am Rand: mal gleich drin, mal kreist er sich hinein, mal dreht er sich wieder heraus
+  const rand = { rein: 0, kreis: 0, raus: 0 }; for (let off = 0; off <= 12; off++) for (let v = 160; v <= 420; v += 5) { const q = GG.newShot(180 + off, 340, 0, -v, 0); let raus = false; while (!q.over) { GG.stepShot(l, q); assert.ok(Number.isFinite(q.x + q.y + q.z)); if (q.raus) raus = true; } if (q.sunk) rand[q.rum > 2.4 ? 'kreis' : 'rein']++; else if (raus) rand.raus++; }
+  assert.ok(rand.rein > 60 && rand.kreis > 20 && rand.raus > 60, JSON.stringify(rand));
   assert.ok(rein(11) < rein(0) && rein(11) > 0); assert.equal(rein(16), 0);
   const zwei = { ...l, holes: [[180, 300], [280, 300]] }; assert.ok(rein(0, zwei) > 0 && rein(100, zwei) > 0); assert.equal(rein(100), 0);
 });
@@ -423,4 +426,11 @@ test('Basketball: Swish zählt 2, mit Ring oder Brett 1, daneben 0', () => {
   const g = new Korb({ n: 1, mode: 'drei', first: 0, solo: true, emit() {}, finish() {} }); g.start = Date.now() - 1500;
   const eins = Array.from({ length: 100 }, (_, i) => i * 10).find((p) => KB.wurf({ a: 0, p, t: 200 }, 0).pt === 1);
   g.input(0, { k: 'wurf', a: 0, p: 620, t: 50 }); assert.equal(g.pts[0], 2); g.input(0, { k: 'wurf', a: 0, p: eins, t: 200 }); assert.equal(g.pts[0], 3); g.input(0, { k: 'wurf', a: 800, p: 620, t: 340 }); assert.equal(g.pts[0], 3); g.stop();
+});
+
+test('Becherwurf: knapp am Rand kreist der Ball und fällt dann hinein', () => {
+  const cups = C.rack(10); let kreis = 0; for (let a = -1000; a <= 1000; a += 20) for (let p = 400; p <= 1000; p += 10) { const l = C.toss(cups, { a, p }); if (l.kreis) { kreis++; assert.ok(l.hit === l.rim && l.kreis >= 5 && l.kreis < 15); } } assert.ok(kreis > 20);
+});
+test('Bowling: angetippte Pins wackeln und kippen manchmal nach', () => {
+  const all = Array(10).fill(true); let nach = 0; for (let x = 30; x <= 170; x += 2) for (const a of [-50, -25, 0, 25, 50]) { const w = newRoll({ x, a, v: 640, s: 0 }, all); let k = false; while (!w.over) { stepRoll(w); if (w.pins.some((p) => p.kipp === 1)) k = true; } if (k) nach++; assert.ok(w.pins.every((p) => !(p.up && p.kipp))); } assert.ok(nach > 15 && nach < 120, String(nach));
 });

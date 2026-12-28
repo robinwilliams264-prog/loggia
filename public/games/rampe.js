@@ -1,16 +1,18 @@
 import { CUPS, RAMPE_MODES, land, FLY_MS, PATH_MS, STEP_MS, bonuses, ROUND } from '../shared/rampe.js';
 import { sternRoller, starBall, star, shout, rolling, Stage, h, fx, swipe, flick, rr, lin, grain, tint, Sparks } from '../ui.js';
 const B = (x, y) => [180 + x * 1.45, 366 - y * 1.2]; // Brett auf Bildschirm
+// Ganzer Bildschirm: Der Automat rutscht unter die Kopfzeile, die Holzbahn reicht bis ganz nach unten (E = Zugabe an Länge)
+let W = 360, H = 660, OX = 0, OY = 40, E = 0, YS = 520;
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
-    this.n = RAMPE_MODES[x.mode].balls; this.multi = RAMPE_MODES[x.mode].multi; this.stage = new Stage(x.box, 360, 580); this.p = snap.p; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null; this.ro = sternRoller();
+    this.n = RAMPE_MODES[x.mode].balls; this.multi = RAMPE_MODES[x.mode].multi; this.stage = new Stage(x.box, W, H, (w, hh) => { H = Math.max(650, 360 * hh / w); W = H * w / hh; OX = (W - 360) / 2; OY = Math.max(50, Math.min(112, (H - 580) * 0.6)); E = H - OY - 580; YS = H - OY - 92; return [W, H]; }); this.p = snap.p; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null; this.ro = sternRoller();
     this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
-      const p = Math.round(1000 * flick(speed)), y = -10 + p * 0.3, x = slope * (520 - B(0, y)[1]) / 1.45; // landet genau in Wischrichtung
+      const p = Math.round(1000 * flick(speed)), y = -10 + p * 0.3, x = slope * (YS - B(0, y)[1]) / 1.45; // landet genau in Wischrichtung
       const d = { a: Math.round(Math.max(-1, Math.min(1, x / (60 + y * 0.5))) * 1000), p }, me = this.p[this.seat], bon = this.boni(me);
       this.send({ k: 'roll', ...d }); this.anim = { t: 0, l: land(d, bon), bon, d: null }; fx('roll'); this.at = null; // sofort losrollen
       clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 5000); } });
-    this.setTimer(snap.ends); this.show(); this.status('Nach vorn wischen, zu fest prallt hinten ab!');
+    this.setTimer(snap.ends); this.show(); this.status('Nach vorn wischen, nicht zu fest!');
   }
   show() { this.setScores(this.p.map((q) => q.total)); const n = this.p[this.seat].pts.length, r = this.n / ROUND; this.setMid(h('small', {}, 'RUNDE'), `${Math.min(r, Math.floor(n / ROUND) + 1)}/${r}`); }
   on(d) {
@@ -22,7 +24,7 @@ export default class {
   boni(p) { return this.multi ? bonuses(this.seed, p.mi, p.pts.length) : []; }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
-    this.stage.layer('rampe', (q) => this.board(q));
+    this.stage.layer('rampe', (q) => { q.translate(OX, OY); this.board(q); }); c.save(); c.translate(OX, OY);
     const now = this.p[this.seat], bon = an ? an.bon : now.pts.length < this.n ? this.boni(now) : [];
     for (const { cup, f } of bon) { // blaues ×2 über der Tasche, Sterne funkeln darüber
       const q = CUPS[cup], [x, y] = B(q.x, q.y), z = 1 + 0.1 * Math.sin(this.t * 6);
@@ -34,7 +36,7 @@ export default class {
     if (an) {
       an.t += dt * 1000;
       const { l } = an, A = 430, T = an.t - FLY_MS, [lx, ly] = B(l.x, Math.max(-8, l.y)), midx = 180 + (lx - 180) * 0.35;
-      if (an.t < A) { const u = an.t / A; ball(180 + (midx - 180) * u, 520 - 136 * u, 17 - 4 * u, 6); rolling(0.55 + 0.3 * u, 260); }
+      if (an.t < A) { const u = an.t / A; ball(180 + (midx - 180) * u, YS - (YS - 384) * u, 18 - 5 * u, 6); rolling(0.55 + 0.3 * u, 260); }
       else if (T < 0) { const u = (an.t - A) / (FLY_MS - A), a = Math.sin(u * Math.PI) * 60; ball(midx + (lx - midx) * u, 384 + (ly - 384) * u - a, 13 - u, 6 + a * 0.8); }
       else {
         if (!an.hit) { an.hit = true; an.k = 0; fx(l.wall ? 'crash' : 'wall', l.wall ? 0.6 : 0.5); this.sp.add(lx, ly, 6, ['#fff', '#ffe2a0'], 80, { up: 30, r: 2 }); }
@@ -44,44 +46,49 @@ export default class {
         if (T < l.ms) { ball(x, y - up, 12, 3 + up); if (T > 200) rolling(0.3, 340); }
         else {
           if (!an.end) { an.end = true; an.held = 0; if (l.cup >= 0) fx('sink'); }
-          const u = Math.min(1, (T - l.ms) / 300);
-          if (l.cup >= 0 && u < 1) { const g = CUPS[l.cup], [gx, gy] = B(g.x, l.cup === 5 ? g.y - g.r + 9 : g.y); ball(x + (gx - x) * u, y + (gy - y) * u, 12 * (1 - u * 0.75), 1); }
+          const u = Math.min(1, (T - l.ms) / 420);
+          if (l.cup >= 0 && u < 1) { const g = CUPS[l.cup], [gx, gy] = B(g.x, l.cup === 5 ? g.y - g.r + 9 : g.y); 
+            if (l.cup < 5) { // dreht sich an der Wand der Tasche hinunter; vorn verdeckt sie der Ring
+              const p0 = l.path.at(-2) || [0, 0], p1 = l.path.at(-1), dir = (p1[0] - g.x) * (p1[1] - p0[1]) - (p1[1] - g.y) * (p1[0] - p0[0]) < 0 ? 1 : -1, w0 = Math.atan2((y - gy) / 0.55, x - gx), R0 = Math.min(g.r * 0.95, Math.hypot(x - gx, (y - gy) / 0.55)), w = w0 + dir * u * (2 + R0 * 0.22), R = R0 * (1 - u * u * 0.75), rx = g.r * 1.45, ry = g.r * 0.8;
+              c.save(); c.beginPath(); c.rect(gx - 60, gy - 70, 120, 70); c.ellipse(gx, gy, rx - 2, ry - 2, 0, 0, Math.PI); c.clip(); ball(gx + Math.cos(w) * R, gy + Math.sin(w) * R * 0.55 + u * u * 16, 12 * (1 - u * 0.4), 1); c.fillStyle = `rgba(10,6,2,${0.65 * u})`; c.beginPath(); c.arc(...this.at, 12.5 * (1 - u * 0.4), 0, 7); c.fill(); c.restore();
+            } else ball(x + (gx - x) * u, y + (gy - y) * u, 12 * (1 - u * 0.75), 1); }
           if (an.d && !an.got) { // jetzt zählt es
-            const { d } = an; an.got = true; an.fin = an.t + 290;
+            const { d } = an; an.got = true; an.fin = an.t + 410;
             this.sp.add(x, y, d.d.pts >= 50 ? 40 : 8, l.f > 1 ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal');
             this.pop = { t: 0, x, y: Math.max(90, y), s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `${l.wall && d.d.pts <= 10 ? 'Zu fest, abgeprallt! ' : ''}Kugel ${d.s.pts.length + 1} von ${this.n}`);
           }
         }
       }
       if (an.got && an.t >= an.fin) this.anim = null;
-    } else if (!me.done) ball(180, 520, 17, 7);
-    if (!an && !this.wait && !me.done && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = 478 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
+    } else if (!me.done) ball(180, YS, 18, 7);
+    if (!an && !this.wait && !me.done && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = YS - 42 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
     if (an && !an.lip && an.t > 430) { an.lip = true; fx('clack', 0.4); } // Kante der Schanze
-    this.sw.draw(c); this.sw.meter(c, 338, 400, 140);
+    this.sw.meter(c, 338, YS - 120, 140);
     const shown = this.anim && !this.anim.got ? done - 1 : this.p[this.seat].pts.length;
     const rnd = Math.min(Math.ceil(this.n / ROUND) - 1, Math.floor(Math.min(shown, this.n - 1) / ROUND)), left = ROUND - (shown - rnd * ROUND);
     for (let i = 0; i < left; i++) { const y = 66 + i * 28; c.fillStyle = '#e8202c'; c.beginPath(); c.arc(17, y, 11, 0, 7); c.fill(); c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2; c.beginPath(); c.arc(17, y, 10, 0.3, 2.8); c.stroke(); star(c, 17, y + 0.5, 6); c.fillStyle = '#ffe11f'; c.fill(); }
     this.sp.draw(c, dt);
     if (this.pop) { this.pop.t += dt; shout(c, '+' + this.pop.s, this.pop.x, this.pop.y - 20 - this.pop.t * 40, this.pop.t, 1, this.pop.s >= 50 ? 'feuer' : 'blau', this.pop.s >= 50 ? 56 : 42); }
+    c.restore(); this.sw.draw(c);
   }
   // Automat: Holzbahn, gelb-braune Zackenschienen, silberne Bügel, cremefarbene Ringe
   board(c) {
-    c.fillStyle = '#160708'; c.fillRect(0, 0, 360, 580);
+    const U = 580 + E, M = 194 + E, T1 = M / 194; c.fillStyle = lin(c, 0, -OY, 0, U, '#12060a', '#240c10', '#160708'); c.fillRect(-OX, -OY, W, H);
     const q = (f, ...p) => { c.fillStyle = f; c.beginPath(); p.forEach(([x, y]) => c.lineTo(x, y)); c.closePath(); c.fill(); };
     q(lin(c, 0, 0, 0, 380, '#3a0f14', '#5e1f1c', '#742c22'), [36, 0], [324, 0], [324, 392], [36, 392]); // Rückwand
-    q(lin(c, 0, 0, 0, 60, '#1c5a45', '#0f3a2c'), [36, 0], [324, 0], [324, 26], [36, 26]); for (let i = 0; i < 12; i++) q('#e9d56b', [36 + i * 24, 26], [60 + i * 24, 26], [48 + i * 24, 38]);
+    q(lin(c, 0, -OY, 0, 26, '#0a211a', '#12402f', '#1c5a45'), [-OX, -OY], [360 + OX, -OY], [360 + OX, 26], [-OX, 26]); for (let i = -2 - Math.ceil(OX / 24); i < 14 + OX / 24; i++) q('#e9d56b', [36 + i * 24, 26], [60 + i * 24, 26], [48 + i * 24, 38]);
     grain(c, 36, 40, 288, 340, 900, 'rgba(255,190,150,.05)', 'rgba(30,0,0,.16)', 2.4);
     for (const s of [-1, 1]) { // Gitter und Bügel an der Seite
       const X = (x) => 180 + s * x; q(lin(c, X(144), 0, X(180), 0, '#1a1c22', '#2f333d'), [X(147), 0], [X(180), 0], [X(180), 420], [X(147), 392]);
       c.lineCap = 'round'; for (const [x, w] of [[151, 9], [173, 9]]) { c.strokeStyle = '#4d525e'; c.lineWidth = w; c.beginPath(); c.moveTo(X(x), -5); c.lineTo(X(x), 372 + (x - 150)); c.stroke(); c.strokeStyle = lin(c, X(x) - w / 2, 0, X(x) + w / 2, 0, '#8d94a3', '#f2f4f8', '#777e8d'); c.lineWidth = w - 2.5; c.stroke(); }
     }
     // Bahn
-    c.save(); c.beginPath(); for (const [x, y] of [[84, 386], [276, 386], [322, 580], [38, 580]]) c.lineTo(x, y); c.clip(); c.fillStyle = lin(c, 0, 386, 0, 580, '#8d4a26', '#a65a30', '#b8683a'); c.fillRect(0, 386, 360, 200);
-    for (let i = 0; i < 90; i++) { const u = ((i * 37) % 91) / 91, x = 84 + u * 192, y = 386 + ((i * 53) % 190), e = 38 + u * 284; c.strokeStyle = i % 2 ? 'rgba(70,25,5,.22)' : 'rgba(255,200,150,.12)'; c.lineWidth = 1; const t0 = (y - 386) / 194, t1 = Math.min(1, t0 + 0.16); c.beginPath(); c.moveTo(x + (e - x) * t0, y); c.lineTo(x + (e - x) * t1, 386 + t1 * 194); c.stroke(); } c.restore();
+    c.save(); c.beginPath(); for (const [x, y] of [[84, 386], [276, 386], [276 + 46 * T1, U], [84 - 46 * T1, U]]) c.lineTo(x, y); c.clip(); c.fillStyle = lin(c, 0, 386, 0, U, '#8d4a26', '#a65a30', '#b8683a'); c.fillRect(-OX, 386, W, M);
+    for (let i = 0; i < 90 * T1; i++) { const u = ((i * 37) % 91) / 91, x = 84 + u * 192, y = 386 + ((i * 53) % (M - 4)), e = 38 + u * 284; c.strokeStyle = i % 2 ? 'rgba(70,25,5,.22)' : 'rgba(255,200,150,.12)'; c.lineWidth = 1; const t0 = (y - 386) / 194, t1 = Math.min(T1, t0 + 0.16); c.beginPath(); c.moveTo(x + (e - x) * t0, y); c.lineTo(x + (e - x) * t1, 386 + t1 * 194); c.stroke(); } c.restore();
     for (const s of [-1, 1]) { // Zackenschienen
-      const X = (x) => 180 + s * x, a = (t) => [96 + 46 * t, 386 + 194 * t], b = (t) => [138 + 62 * t, 386 + 194 * t]; q('#2a1206', [X(96), 386], [X(103), 386], [X(152), 580], [X(142), 580]);
-      c.save(); c.beginPath(); for (const [x, y] of [[X(103), 386], [X(140), 386], [X(200), 580], [X(152), 580]]) c.lineTo(x, y); c.clip(); c.fillStyle = '#d8c04e'; c.fillRect(0, 380, 360, 200); for (let k = -1; k < 9; k++) { const t = k / 7, m = 0.075; const p = (u, o) => { const [x0, y0] = a(u), [x1] = b(u); return [X(x0 + (x1 - x0) * o + 6 * (1 - o)), y0]; }; q('#8b5a48', p(t, 0), p(t + m, 0.5), p(t, 1), p(t + m, 1), p(t + 2 * m, 0.5), p(t + m, 0)); } c.fillStyle = lin(c, 0, 386, 0, 580, 'rgba(0,0,0,.45)', 'rgba(0,0,0,0)'); c.fillRect(0, 386, 360, 194); c.restore();
-      c.strokeStyle = '#25365a'; c.lineWidth = 7; c.beginPath(); c.moveTo(X(141), 386); c.lineTo(X(203), 580); c.stroke();
+      const X = (x) => 180 + s * x, a = (t) => [96 + 46 * t, 386 + 194 * t], b = (t) => [138 + 62 * t, 386 + 194 * t]; q('#2a1206', [X(96), 386], [X(103), 386], [X(103 + 49 * T1), U], [X(96 + 46 * T1), U]);
+      c.save(); c.beginPath(); for (const [x, y] of [[X(103), 386], [X(140), 386], [X(140 + 60 * T1), U], [X(103 + 49 * T1), U]]) c.lineTo(x, y); c.clip(); c.fillStyle = '#d8c04e'; c.fillRect(-OX, 380, W, M + 6); for (let k = -1; k < 9 * T1; k++) { const t = k / 7, m = 0.075; const p = (u, o) => { const [x0, y0] = a(u), [x1] = b(u); return [X(x0 + (x1 - x0) * o + 6 * (1 - o)), y0]; }; q('#8b5a48', p(t, 0), p(t + m, 0.5), p(t, 1), p(t + m, 1), p(t + 2 * m, 0.5), p(t + m, 0)); } c.fillStyle = lin(c, 0, 386, 0, U, 'rgba(0,0,0,.45)', 'rgba(0,0,0,0)'); c.fillRect(-OX, 386, W, M); c.restore();
+      c.strokeStyle = '#25365a'; c.lineWidth = 7; c.beginPath(); c.moveTo(X(141), 386); c.lineTo(X(141 + 62 * T1), U); c.stroke();
     }
     c.fillStyle = lin(c, 0, 372, 0, 396, '#e8a06a', '#a65a30', '#5a2a12'); rr(c, 78, 376, 204, 18, 8); c.fill();
     // Außenrand der Fangwanne mit der 10

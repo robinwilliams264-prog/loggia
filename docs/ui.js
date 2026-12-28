@@ -145,6 +145,7 @@ const SFX = {
   sink: [() => { tone(420, 0.09, 0.2, 'sine', 260); tone(620, 0.16, 0.16, 'sine', 640, 0.09); }, [20, 40, 34], 3],
   splash: [() => hiss(700, 0.4, 0.4), [40, 30, 60], 3],
   lip: [(v) => { tone(near(880), 0.04, 0.16, 'triangle', 620); tone(near(700), 0.05, 0.12, 'triangle', 500, 0.05); hiss(2400, 0.03, 0.14 * v); }, [9, 22, 13], 2], // Lochkante
+  kante: [(v) => { tone(near(420 + 260 * v), 0.03, 0.09 + 0.05 * v, 'triangle', 330); }, [5], 1], // rollt auf der Lochkante
   rattle: [() => [0, 0.05, 0.11].forEach((a, i) => tone(near(520 - i * 70), 0.04, 0.13, 'triangle', 380, a)), [8, 26, 11, 30, 16], 2], // kullert im Loch
   post: [(v) => { tone(near(1240), 0.28, 0.1 + 0.18 * v, 'triangle', 1180); tone(near(2110), 0.16, 0.1 * v, 'sine', 2050); hiss(3000, 0.03, 0.3 * v); }, (v) => [Math.round(14 + 26 * v), 30, 12], 3], // Pfosten
   pin: [(v) => { hiss(near(1900), 0.05, 0.3 * v); tone(near(880), 0.06, 0.16 * v, 'triangle', 420); }, (v) => Math.round(6 + 16 * v), 1],
