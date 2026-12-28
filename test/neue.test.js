@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { scoreCard, needsRack, runRoll, validRoll, newRoll, stepRoll, FOUL, QS } from '../shared/bowling.js';
 import { land, CUPS, bonuses } from '../shared/rampe.js';
 import * as S from '../shared/blech.js';
-import { Blech, Bowling, Rampe, Golf, Reversi, Becher } from '../server/games.js';
+import * as KB from '../shared/korb.js';
+import { Korb, Blech, Bowling, Rampe, Golf, Reversi, Becher } from '../server/games.js';
 import * as GG from '../shared/golf.js';
 import * as V from '../shared/reversi.js';
 import * as C from '../shared/becher.js';
@@ -379,4 +380,32 @@ test('Regeln wie bei Plato: Ludo ein Korken je Feld, Minigolf Punkt für den Ers
   g.balls[0].x = hx; g.balls[0].y = hy + 22; g.balls[0].on = true; let v = 0; for (let q = 40; q < 300 && !v; q += 5) if (GG.runWorld(l, [{ x: hx, y: hy + 22, on: true }], 0, 0, -q, 0).balls[0].sunk) v = q;
   assert.ok(v); g.busy = 0; g.input(0, { k: 'shot', vx: 0, vy: -v, tick: 0 }); assert.equal(g.turn, -1, 'Loch vorbei'); assert.deepEqual(g.pts, [1, 0, 0]); clearTimeout(g.adv); g.card(); assert.equal(ev.at(-1).win, 0); clearTimeout(g.adv); g.nextHole(); assert.equal(g.hi, hole + 1); assert.equal(g.lead, -1); g.stop(); clearTimeout(g.adv);
   const r = new Rampe({ mode: 'eins-ohne', n: 1, bot: -1, first: 0, emit(d) { r0 = d; }, finish() {} }); let r0; r.input(0, { k: 'roll', a: 0, p: 593 }); assert.deepEqual(r0.d.bon, []); r.stop();
+});
+
+test('Basketball: Korb steht, fährt seitlich, dann auch hoch und runter', () => {
+  const weg = (r) => { const p = Array.from({ length: 5760 }, (_, t) => KB.korb(r, t)); return ['x', 'y'].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k]))); };
+  assert.deepEqual(weg(0), [0, 0]); assert.ok(weg(1)[0] > 140 && weg(1)[1] === 0);
+  for (const r of [2, 3, 4]) assert.ok(weg(r)[0] > 140 && weg(r)[1] > 70);
+  for (const r of [1, 2, 3, 4]) for (let t = 1; t < 5760; t++) { const a = KB.korb(r, t), b = KB.korb(r, t + 1); assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 2, 'ruckelfrei'); assert.ok(Math.abs((b.x - a.x) / KB.DT - a.vx) < 12, 'Tempo passt zur Lage'); }
+});
+test('Basketball: Würfe', () => {
+  assert.ok(KB.wurf({ a: 0, p: 620, t: 0 }, 0).glatt); assert.ok(!KB.wurf({ a: 0, p: 0, t: 0 }, 0).drin); assert.ok(!KB.wurf({ a: 400, p: 620, t: 0 }, 0).drin);
+  let gleich = 0; for (let p = 0; p <= 1000; p += 25) for (let a = -120; a <= 120; a += 15) for (const r of [0, 2, 4]) {
+    const d = { a, p, t: 700 }; if (KB.wurf(d, r).drin) gleich++; const b = KB.newBall(d, r); let n = 0;
+    while (!b.over && n++ < 800) { KB.stepBall(b); assert.ok(Number.isFinite(b.x + b.y + b.z) && b.y >= KB.BR - 0.01, 'Ball bleibt im Bild'); } assert.ok(b.over); }
+  assert.ok(gleich > 100); // aus jeder Lage des Korbs ist ein Treffer möglich
+  for (const r of [1, 2, 3, 4]) for (let t = 0; t < 5760; t += 180) { let ok = false; for (let a = -240; a <= 240 && !ok; a += 20) for (const p of [540, 620, 700, 800]) if (KB.wurf({ a, p, t }, r).drin) { ok = true; break; } assert.ok(ok, `Runde ${r} Zeit ${t}`); }
+});
+test('Basketball: Regeln, Reihenfolge, Pause und Aufgeben', () => {
+  const ev = []; let res; const neu = (n, mode) => { ev.length = 0; res = null; return new Korb({ n, mode, first: 1, solo: n < 2, emit: (e) => ev.push(e), finish: (r) => { res = r; } }); };
+  let g = neu(3, 'drei'); const folge = []; const auf = () => { g.start = Date.now() - 1000; };
+  assert.equal(g.input(1, { k: 'wurf', a: 0, p: 620, t: 0 }), undefined); assert.equal(g.pts[1], 0, 'vor dem Start zählt nichts');
+  auf(); g.input(0, { k: 'wurf', a: 0, p: 620, t: 200 }); assert.equal(g.pts[0], 0, 'nicht dran');
+  g.input(1, { k: 'wurf', a: 0, p: 620, t: 200 }); g.input(1, { k: 'wurf', a: 0, p: 620, t: 230 }); assert.equal(g.pts[1], 1, 'zu schnell hintereinander');
+  g.input(1, { k: 'wurf', a: 0, p: 620, t: 2000 }); g.input(1, { k: 'wurf', a: 'x', p: 1, t: 240 }); assert.equal(g.pts[1], 1);
+  g.pause(); g.input(1, { k: 'wurf', a: 0, p: 620, t: 330 }); assert.equal(g.pts[1], 1); g.resume(); assert.equal(ev.at(-1).k, 'zug'); assert.equal(ev.at(-1).turn, 1);
+  while (!g.over) { folge.push([g.turn, g.runde]); if (folge.length === 5) { g.forfeit(g.turn); } else g.next(); }
+  assert.deepEqual(folge.map((f) => f.join('')).join(' '), '10 20 00 11 21 01 12 02'); clearTimeout(g.fin); assert.ok(!res);
+  g = neu(2, 'fuenf'); for (let i = 0; i < 9; i++) g.next(); assert.equal(g.runde, 4); g.forfeit(0); assert.ok(g.over); clearTimeout(g.fin);
+  g = neu(1, 'drei'); assert.equal(g.turn, 0); g.stop();
 });

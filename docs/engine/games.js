@@ -9,6 +9,7 @@ import * as V from '../shared/reversi.js';
 import * as C from '../shared/becher.js';
 import * as H from '../shared/haus.js';
 import * as L from '../shared/ludo.js';
+import * as KB from '../shared/korb.js';
 
 const int = (v, max) => Number.isInteger(v) && Math.abs(v) <= max;
 
@@ -295,6 +296,52 @@ export class Rampe extends Lanes {
   }
   one({ pts, total, done, out, mi }) { return { pts, total, done, out, mi }; }
   snap() { return { ...super.snap(), seed: this.seed }; }
+}
+
+// Basketball: reihum, jeder Zug dauert 24 Sekunden, jeder Korb zählt einen Punkt.
+export class Korb {
+  static modes = KB.KORB_MODES; static min = 2; static max = 4; static solo = true;
+  constructor(o) {
+    Object.assign(this, o);
+    this.runden = KB.KORB_MODES[this.mode].runden; this.pts = Array(this.n).fill(0); this.out = Array(this.n).fill(false);
+    this.nr = -1; this.next(4300); // Platz für die Begrüßung
+  }
+  get runde() { return Math.min(this.runden - 1, Math.floor(this.nr / this.n)); }
+  next(vor = 3000) {
+    do this.nr++; while (this.nr < this.runden * this.n && this.out[(this.first + this.nr) % this.n]);
+    clearTimeout(this.timer);
+    if (this.nr >= this.runden * this.n) { this.turn = -1; this.deadline = 0; this.start = 0; this.end(); return; }
+    this.turn = (this.first + this.nr) % this.n; this.letzter = -1e6; this.klar = 0; this.start = Date.now() + vor; this.arm();
+  }
+  arm() { this.deadline = this.start + KB.SEK * 1000; this.timer = setTimeout(() => this.schluss(), this.deadline - Date.now() + 700); }
+  // Zeit um: Bälle in der Luft zählen noch, dann ist der Nächste dran
+  schluss() { clearTimeout(this.timer); this.timer = setTimeout(() => { this.next(); this.emit({ k: 'zug', ...this.state() }); }, Math.max(500, this.klar - Date.now() + 700)); }
+  input(p, d) {
+    if (d.k !== 'wurf' || this.over || this.paused || p !== this.turn || !KB.validWurf(d)) return;
+    const jetzt = (Date.now() - this.start) * KB.TICKS; // Wurfzeit muss zur Serveruhr passen; etwas Netzverzögerung ist erlaubt
+    if (d.t < 0 || d.t > KB.SEK * 1000 * KB.TICKS || d.t > jetzt + 100 || d.t < jetzt - 480 || d.t < this.letzter + KB.WARTE) return;
+    const w = { a: d.a, p: d.p, t: d.t }, r = KB.wurf(w, this.runde); this.letzter = d.t; if (r.drin) this.pts[p]++;
+    this.klar = this.start + (d.t + r.n) / KB.TICKS;
+    this.emit({ k: 'wurf', p, d: w });
+  }
+  end(reason = 'meiste Körbe') {
+    if (this.over) return;
+    this.stop();
+    const live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0), best = Math.max(...live.map((i) => this.pts[i]));
+    this.fin = setTimeout(() => this.finish({ winners: live.filter((i) => live.length === 1 || this.pts[i] === best), scores: this.pts, reason }), reason === 'aufgegeben' ? 0 : 900);
+  }
+  forfeit(p) {
+    if (this.over) return;
+    this.out[p] = true;
+    if (this.out.filter((o) => !o).length <= 1) { this.end('aufgegeben'); return; }
+    this.emit({ k: 'out', p });
+    if (p === this.turn) { this.paused = false; this.next(); this.emit({ k: 'zug', ...this.state() }); }
+  }
+  state() { return { pts: [...this.pts], out: [...this.out], turn: this.turn, runde: this.runde, start: this.start, deadline: this.deadline }; }
+  snap() { return this.state(); }
+  pause() { if (this.over) return; this.lief = Date.now() - this.start; clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.start = Date.now() + 1500 - this.lief; this.letzter = -1e6; this.klar = 0; this.arm(); this.emit({ k: 'zug', ...this.state() }); }
+  stop() { this.over = true; clearTimeout(this.timer); }
 }
 
 export class Blech {
@@ -642,4 +689,4 @@ export class Haus {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botT); clearTimeout(this.endTimer); }
 }
 
-export const GAMES = { golf: Golf, kicker: Kicker, ludo: Ludo, haus: Haus, becher: Becher, bowling: Bowling, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };
+export const GAMES = { golf: Golf, kicker: Kicker, ludo: Ludo, haus: Haus, becher: Becher, bowling: Bowling, korb: Korb, rampe: Rampe, blech: Blech, vier: Vier, reversi: Reversi };

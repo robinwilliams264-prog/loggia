@@ -5,8 +5,8 @@ import { FIGS, FIG_KEYS, figOf, logoSVG } from './figs.js';
 import { ATTACK, DEFENSE, FORM0, TEAMS, cleanForm } from './shared/kicker.js';
 import { trikot } from './games/flaggen.js';
 import haus from './games/haus.js'; import ludo from './games/ludo.js'; import reversi from './games/reversi.js'; import becher from './games/becher.js'; import golf from './games/golf.js'; import kicker from './games/kicker.js'; import vier from './games/vier.js';
-import bowling from './games/bowling.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
-const VIEWS = { golf, kicker, vier, bowling, rampe, blech, reversi, becher, ludo, haus };
+import bowling from './games/bowling.js'; import korb from './games/korb.js'; import rampe from './games/rampe.js'; import blech from './games/blech.js';
+const VIEWS = { golf, kicker, vier, bowling, korb, rampe, blech, reversi, becher, ludo, haus };
 const EMOTES = ['👏', '🔥', '😄', '😱', '👍', '🍻'];
 const app = document.getElementById('app'), netEl = document.getElementById('net');
 const S = { tab: 'hof', me: null, lobby: null, room: null, chat: [], unread: 0, game: null, result: null, token: ARTIFACT || mem.token, wish: null };
@@ -278,7 +278,7 @@ function startGame(m) {
   const chips = r.seats.map((s, i) => h('div', { class: 'chip', style: `--p:${COLORS[pal2[i]]};--pt:${/Gelb|Weiss|Orange/.test(pal2[i]) ? '#2a1f3d' : '#fff'}` }, h('div', { class: 'av' }, avatar(colors[i], figs[i], 44), h('b', {}, '')), h('span', { class: 'nm' }, s.name), s.uid === S.me ? h('span', { class: 'dran' }, 'Dein Zug') : null, h('div', { class: 'zeit' }, h('i', {})), h('span', { class: 'geld' })));
   const mid = h('div', { class: 'vsm' }, r.seats.length === 2 ? 'VS' : '');
   const emo = h('div', { class: 'emos', hidden: true }, EMOTES.map((e, i) => h('button', { onclick: () => { send({ t: 'emote', e: i }); emo.hidden = true; } }, e)));
-  const root = h('div', { class: 'game g-' + r.game + (r.game === 'golf' || r.game === 'bowling' ? ' voll' : '') },
+  const root = h('div', { class: 'game g-' + r.game + (['golf', 'bowling', 'korb'].includes(r.game) ? ' voll' : '') },
     h('div', { class: 'gtop' }, h('button', { class: 'ghost', 'aria-label': 'Spiel verlassen', onclick: quit }, '✕'), h('div', { class: 'chips n' + chips.length }, chips.length === 2 ? [chips[0], mid, chips[1]] : chips), h('div', { class: 'gpot' }, r.stake ? cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 42) : null, clock)),
     st, box, ctl, r.solo ? null : h('div', { class: 'gbot' }, h('button', { class: 'ghost', onclick: () => { emo.hidden = !emo.hidden; } }, 'Zuruf'), emo), aw);
   if (!m.snap.again && r.seats.length > 1) { const vs = h('div', { class: 'vs n' + r.seats.length, 'aria-hidden': 'true' }, r.seats.map((s, i) => [i ? h('i', {}, r.seats.length === 2 ? 'VS' : '') : null, h('div', { style: `animation-delay:${i * 0.07}s` }, avatar(colors[i], figs[i], r.seats.length === 2 ? 112 : 84), h('b', {}, s.uid === S.me ? 'Du' : s.name))])); root.append(vs); setTimeout(() => vs.remove(), 1500); }

@@ -148,6 +148,10 @@ const SFX = {
   rattle: [() => [0, 0.05, 0.11].forEach((a, i) => tone(near(520 - i * 70), 0.04, 0.13, 'triangle', 380, a)), [8, 26, 11, 30, 16], 2], // kullert im Loch
   post: [(v) => { tone(near(1240), 0.28, 0.1 + 0.18 * v, 'triangle', 1180); tone(near(2110), 0.16, 0.1 * v, 'sine', 2050); hiss(3000, 0.03, 0.3 * v); }, (v) => [Math.round(14 + 26 * v), 30, 12], 3], // Pfosten
   pin: [(v) => { hiss(near(1900), 0.05, 0.3 * v); tone(near(880), 0.06, 0.16 * v, 'triangle', 420); }, (v) => Math.round(6 + 16 * v), 1],
+  korb: [(v) => { hiss(near(3400), 0.16, 0.34 * v); hiss(near(1500), 0.24, 0.2 * v); tone(near(240), 0.1, 0.1 * v, 'sine', 120); }, [16, 26, 34], 3], // Ball rauscht durchs Netz
+  ring: [(v) => { tone(near(520), 0.22, 0.08 + 0.16 * v, 'triangle', 480); tone(near(1310), 0.14, 0.07 * v, 'sine', 1260); hiss(1800, 0.03, 0.22 * v); }, (v) => [Math.round(10 + 24 * v), 24, 8], 2],
+  brett: [(v) => { hiss(near(800), 0.06, 0.4 * v); tone(near(190), 0.13, 0.32 * v, 'triangle', 95); }, (v) => Math.round(9 + 26 * v), 2],
+  dribbel: [(v) => { tone(near(135), 0.12, 0.4 * v, 'sine', 58); hiss(near(420), 0.04, 0.2 * v); }, (v) => Math.round(5 + 14 * v), 1],
   grit: [() => hiss(3600, 0.02, 0.05), 6, 0], // Sand unter dem Ball
   roll: [() => hiss(260, 0.4, 0.5), 25, 1],
   crash: [(v) => { hiss(near(1300), 0.12 + 0.2 * v, 0.6 * v); tone(near(260), 0.12, 0.2 * v, 'square', 90); tone(90, 0.16, 0.35 * v, 'sine', 45); }, (v) => Math.round(14 + 50 * v), 2],
@@ -347,7 +351,7 @@ export class Sparks {
 // ---------- Spielsteine, Würfel und Schriftzüge für alle Spiele ----------
 // Feste Farben am Spielbrett; nicht aufzählbar, damit sie nicht in der Farbauswahl im Profil landen
 for (const [k, v] of Object.entries({ sRot: '#ee3b45', sGelb: '#ffd21f', sBlau: '#1a87ec', sGruen: '#4bbb2f', sLila: '#a22be8', sOrange: '#ff9a1f', sSchwarz: '#15161d', sWeiss: '#f3f3f0' })) Object.defineProperty(COLORS, k, { value: v });
-export const FELD = { vier: ['sRot', 'sGelb'], reversi: ['sSchwarz', 'sWeiss'], ludo: ['sRot', 'sBlau', 'sGelb', 'sGruen'], haus: ['sRot', 'sGelb', 'sBlau', 'sGruen'], golf: ['sRot', 'sBlau', 'sLila', 'sOrange'], bowling: ['sRot', 'sLila', 'sGruen', 'sBlau'], rampe: ['sRot', 'sOrange', 'sLila', 'sBlau'], becher: ['sRot', 'sBlau'], kicker: ['sRot', 'sBlau'], blech: ['sRot', 'sBlau', 'sGelb', 'sLila'] };
+export const FELD = { vier: ['sRot', 'sGelb'], reversi: ['sSchwarz', 'sWeiss'], ludo: ['sRot', 'sBlau', 'sGelb', 'sGruen'], haus: ['sRot', 'sGelb', 'sBlau', 'sGruen'], golf: ['sRot', 'sBlau', 'sLila', 'sOrange'], bowling: ['sRot', 'sLila', 'sGruen', 'sBlau'], korb: ['sOrange', 'sBlau', 'sLila', 'sGruen'], rampe: ['sRot', 'sOrange', 'sLila', 'sBlau'], becher: ['sRot', 'sBlau'], kicker: ['sRot', 'sBlau'], blech: ['sRot', 'sBlau', 'sGelb', 'sLila'] };
 // Einmal malen, dann nur noch kopieren. paint zeichnet um den Nullpunkt.
 const stamps = new Map();
 export function stamp(c, key, x, y, w, hh, paint) {
