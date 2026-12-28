@@ -1,8 +1,9 @@
 import { LW, FOUL, BR, QS, QMAX, BOWL_MODES, newRoll, stepRoll, scoreCard } from '../shared/bowling.js';
 import { Roller, rolling, Stage, fx, swipe, flick, rr, orb, lin, stamp, shout, Sparks } from '../ui.js';
-// Echte Perspektive: Gerade Läufe bleiben auch auf dem Schirm gerade
-const H = 640, A = 1227, D = 846, U = -189, V = 513;
-const P = (x, y) => { const k = A / (D + FOUL - y); return [180 + (x - LW / 2) * k, U + V * k, k]; }, zurueck = (sx, sy) => { const k = (sy - U) / V; return [LW / 2 + (sx - 180) / k, D + FOUL - A / k]; }, KUGEL = '#e3111c';
+// Echte Perspektive: Gerade Läufe bleiben auch auf dem Schirm gerade. Die Ansicht richtet sich nach dem Bildschirm (ansicht), OBEN verdeckt die Kopfzeile.
+let W = 360, H = 640, OBEN = 90, CX = 180, U = -189, V = 513; const K0 = 0.66, KF = 1.42, D = FOUL * K0 / (KF - K0), A = D * KF; // K0/KF: Maßstab hinten und an der Foullinie
+const P = (x, y) => { const k = A / (D + FOUL - y); return [CX + (x - LW / 2) * k, U + V * k, k]; }, zurueck = (sx, sy) => { const k = (sy - U) / V; return [LW / 2 + (sx - CX) / k, D + FOUL - A / k]; }, KUGEL = '#e3111c';
+const sanft = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const lim = (v, m) => Math.max(-m, Math.min(m, v));
 // Fingerweg -> Wurf: Die Linie beginnt an der Kugel und liegt sonst genau so auf der Bahn, wie der Finger sie gezogen hat
 function wurf(x, pts, speed) {
@@ -20,7 +21,7 @@ function wurf(x, pts, speed) {
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
-    this.frames = BOWL_MODES[x.mode].frames; this.stage = new Stage(x.box, 360, H);
+    this.frames = BOWL_MODES[x.mode].frames; this.stage = new Stage(x.box, W, H, (w, hh) => this.ansicht(w, hh));
     this.p = snap.p; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.seat].standing; this.ro = new Roller([[-0.16, 0.2, 1], [0.16, 0.2, 1], [0, -0.16, 1]]); this.ro2 = new Roller(Array.from({ length: 9 }, (_, i) => [Math.cos(i * 2.4), Math.sin(i * 2.4) * 0.8, Math.cos(i * 1.7)]));
     this.sw = swipe(this.stage, { ganz: true, can: () => !this.anim && !this.wait && !this.p[this.seat].done,
       move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / P(0, FOUL)[2])); const n = Math.round(this.x / 10); if (n !== this.nx) { this.nx = n; fx('tick', 0.3); } }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
@@ -28,7 +29,12 @@ export default class {
         this.x = Math.round(this.x); const d = wurf(this.x, pts, speed);
         this.send({ k: 'roll', ...d }); this.start(d); // sofort losrollen, der Server zählt gleich mit
         clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 6000); } });
-    this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann wischen: Sie folgt deiner Linie.');
+    this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann wischen: Sie folgt deiner Linie.'); this.stage.fit();
+  }
+  ansicht(w, hh) { // füllt den ganzen Platz: hinten die Pins gleich unter den Anschreibekarten, vorn die Kugel über dem unteren Rand
+    H = Math.max(600, 360 * hh / w); W = H * w / hh; CX = W / 2;
+    const st = this.box.parentElement?.querySelector('.status')?.getBoundingClientRect(); OBEN = st ? (st.bottom - this.box.getBoundingClientRect().top) * H / hh + 4 : 4;
+    const s0 = OBEN + 112, sF = H - 84; V = (sF - s0) / (KF - K0); U = s0 - V * K0; return [W, H];
   }
   show() { this.setScores(this.p.map((q) => q.total)); }
   on(d) {
@@ -38,35 +44,41 @@ export default class {
     if (!this.anim) this.start(d.d);
     this.anim.d = d;
   }
-  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.7 }; this.at = null; fx('roll'); fx('clack', 0.3); }
+  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.5, f: 0 }; this.at = null; fx('roll'); fx('clack', 0.3); }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     if (an) {
       an.acc += dt * 240;
       while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 220) fx('crash', an.w.hit / 800); else if (an.w.hit > 14) fx('pin', an.w.hit / 220); for (const p of an.w.pins) { if (p.wob === 1) { p.wob = 0.99; p.wt = 0; if (p.up) fx('pin', 0.3); } if (p.fly > 0 && !p.ht) p.ht = 0.001; } if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
       if (!an.w.over && !an.w.gutter && an.w.ball.y > -60) rolling(0.35 + 0.65 * (FOUL - an.w.ball.y) / FOUL, 210); else if (an.w.gutter && !an.w.over) rolling(0.8, 130);
-      if (an.w.over && (an.hold -= dt) <= 0 && an.d) {
-        const { d } = an; this.p[this.seat] = d.s; this.st = d.s.standing; this.anim = null; this.show();
-        const sp = d.d.down < 10 && d.d.before.filter(Boolean).length < 10 && d.d.before.filter(Boolean).length === d.d.down;
-        this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : d.d.down === 10 && d.d.before.every(Boolean) ? 'Strike!' : sp ? 'Spare!' : `${d.d.down} ${d.d.down === 1 ? 'Pin' : 'Pins'}`);
-        if (d.d.down === 10 || sp) { fx('goal'); this.big = { t: 0, s: sp ? 'SPARE!' : 'STRIKE!' }; this.sp.add(180, 190, 60, ['#f5b82e', '#fff', '#e76ba2', '#5aa5ee'], 260, { life: 1.2, r: 4, up: 90 }); }
+      if (an.w.over && !an.f) { an.f = 0.001; if (an.w.pins.some((p) => !p.gone && !p.up)) an.hold = 1.15; } if (an.f) an.f += dt;
+      if (an.f > 0.2 && an.d && !an.sagt) { // Ergebnis sofort zeigen, während hinten aufgeräumt wird
+        const { d } = an, vor = d.d.before.filter(Boolean).length, sp = d.d.down < 10 && vor < 10 && vor === d.d.down; an.sagt = true; this.p[this.seat] = d.s; this.show();
+        this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : d.d.down === 10 ? 'Strike!' : sp ? 'Spare!' : `${d.d.down} ${d.d.down === 1 ? 'Pin' : 'Pins'}`);
+        if (d.d.down === 10 || sp) { fx('goal'); this.big = { t: 0, s: sp ? 'SPARE!' : 'STRIKE!' }; this.sp.add(...P(100, 80).slice(0, 2), 70, ['#f5b82e', '#fff', '#e76ba2', '#5aa5ee'], 260, { life: 1.2, r: 4, up: 90 }); }
       }
+      if (an.w.over && (an.hold -= dt) <= 0 && an.sagt) { this.st = an.d.s.standing; this.neu = an.f > 0.9 ? 0 : 1; this.anim = null; }
     }
     this.shake = Math.max(0, (this.shake || 0) - dt); c.save(); if (this.shake) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
-    this.stage.layer('bahn', (q) => this.lane(q, P));
+    const nah = an && !an.w.gutter && !this.sw.on ? sanft((430 - an.w.ball.y) / 330) * (1 - sanft((an.f - 0.75) / 0.4)) : 0; this.zoom = this.sw.on ? 0 : (this.zoom || 0) + (nah - (this.zoom || 0)) * Math.min(1, dt * 9);
+    if (this.zoom > 0.002) { const z = 1 + 0.3 * this.zoom, y = OBEN + 58; c.translate(CX, y); c.scale(z, z); c.translate(-CX, -y); } // Kamera geht mit an die Pins heran
+    this.stage.layer('bahn' + OBEN, (q) => this.lane(q));
 
     const items = [], w = an?.w;
-    if (w) { w.pins.forEach((p, i) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, p.up) }); }); const f = w.over ? 0 : an.acc / 240, bx = w.ball.x + w.ball.vx * f, by = w.ball.y + w.ball.vy * f, q = this.at || [bx, by]; this.ro.roll(bx - q[0], by - q[1], BR); this.ro2.roll(bx - q[0], by - q[1], BR); this.at = [bx, by]; for (const p of w.pins) { if (p.wt !== undefined) p.wt += dt; if (p.ht) p.ht += dt; } items.push({ y: by, d: () => this.ball(c, bx, by) }); }
-    else { newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true) }); }); if (!this.p[this.seat].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL) }); this.lx ??= this.x; this.ro.roll(this.x - this.lx, 0, BR); this.ro2.roll(this.x - this.lx, 0, BR); this.lx = this.x; }
+    if (w) { const f = w.over ? 0 : an.acc / 240, balken = an.f && an.hold > -9 && w.pins.some((p) => !p.gone && !p.up) ? 215 - 300 * sanft((an.f - 0.3) / 0.6) : null, hoch = balken === null ? 0 : 140 * sanft(an.f / 0.3);
+      w.pins.forEach((p) => { if (p.gone) return; const y = p.y + (p.up ? 0 : p.vy * f), yy = balken !== null && !p.up ? Math.min(y, balken - 6) : y; if (p.up || yy > -62) items.push({ y: yy, d: () => this.pin(c, p, p.up, p.x + (p.up ? 0 : p.vx * f), yy, p.up ? hoch : 0) }); });
+      if (balken !== null && balken > -68 && an.f > 0.12) items.push({ y: balken, d: () => this.raeumer(c, balken, 1 - sanft((an.f - 0.12) / 0.16)) }); // der Räumer fegt die gefallenen Pins weg, die stehenden werden angehoben
+      const bx = w.ball.x + w.ball.vx * f, by = w.ball.y + w.ball.vy * f, q = this.at || [bx, by]; this.ro.roll(bx - q[0], by - q[1], BR); this.ro2.roll(bx - q[0], by - q[1], BR); this.at = [bx, by]; for (const p of w.pins) { if (p.wt !== undefined) p.wt += dt; if (p.ht) p.ht += dt; } items.push({ y: by, d: () => this.ball(c, bx, by) }); }
+    else { this.neu = Math.min(1, (this.neu ?? 1) + dt / 0.4); const ab = 140 * (1 - sanft(this.neu)); newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true, p.x, p.y, ab) }); }); if (!this.p[this.seat].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL) }); this.lx ??= this.x; this.ro.roll(this.x - this.lx, 0, BR); this.ro2.roll(this.x - this.lx, 0, BR); this.lx = this.x; }
     items.sort((a, b) => a.y - b.y).forEach((i) => i.d());
-    this.stage.layer('blende', (q) => this.front(q), 1);
+    this.stage.layer('blende' + OBEN, (q) => this.front(q), 1);
     if (!an && !this.wait && !this.p[this.seat].done) { // Pfeile laden zum Wischen ein
       if (!this.sw.on) for (let q = 0; q < 3; q++) { const [x, y] = P(this.x, FOUL - 60 - q * 34); c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - 11, y + 6); c.lineTo(x, y - 5); c.lineTo(x + 11, y + 6); c.stroke(); } c.globalAlpha = 1; }
     const am = this.sw.aim(); // Die Linie, die die Kugel nimmt, schon beim Wischen zeigen
     if (am) this.linie(c, wurf(Math.round(this.x), this.sw.pts, am.speed));
-    this.sw.meter(c, 342, 440, 150);
+    this.sw.meter(c, W - 20, H - 250, 150);
     this.sp.draw(c, dt);
-    if (this.big) { this.big.t += dt; shout(c, this.big.s, 180, 262, this.big.t, 1.5, 'blau', 66); }
+    if (this.big) { this.big.t += dt; shout(c, this.big.s, CX, OBEN + 190, this.big.t, 1.5, 'blau', 66); }
     c.restore();
     this.card(c);
   }
@@ -78,57 +90,73 @@ export default class {
     rest.forEach(([a, b, k], i) => { c.globalAlpha = 0.85 - i / rest.length * 0.45; c.fillStyle = col; c.beginPath(); c.arc(a, b, 3.6 * k, 0, 7); c.fill(); }); c.globalAlpha = 1;
   }
   lane(c) {
-    c.fillStyle = '#08060a'; c.fillRect(0, 0, 360, H);
-    const quad = (x0, x1, y0, y1, col) => { c.fillStyle = col; c.beginPath(); for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) c.lineTo(...P(x, y)); c.fill(); }, HI = -70, LO = 960;
-    for (const o of [-305, 305, 0]) { // drei Bahnen nebeneinander
-      quad(o, o + LW, HI, LO, '#d9a469'); const cols = ['#dcaa6e', '#cf985a', '#e5b87f', '#d5a065', '#c98f52'];
-      for (let i = 0; i < 16; i++) for (let y = HI - (i * 53) % 90, n = 0; y < LO; n++) { const L = 70 + ((i * 31 + n * 47) % 80), y0 = Math.max(HI, y); if (y + L > HI) quad(o + i * 12.5, o + (i + 1) * 12.5, y0, Math.min(LO, y + L), cols[(i * 7 + n * 3) % 5]); y += L; }
+    const quad = (x0, x1, y0, y1, col) => { c.fillStyle = col; c.beginPath(); for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) c.lineTo(...P(x, y)); c.fill(); }, HI = -70, LO = zurueck(0, H + 12)[1], hy = P(0, HI)[1], N = Math.ceil(CX / K0 / 305), los = [];
+    for (let i = N; i > 0; i--) los.push(-i * 305, i * 305); los.push(0);
+    c.fillStyle = '#070509'; c.fillRect(0, 0, W, H);
+    const cols = ['#dfb27a', '#d6a76d', '#e6bd88', '#dbad74', '#d0a067'];
+    for (const o of los) { // Dielen: schmal und lang, mit feiner Maserung
+      quad(o, o + LW, HI, LO, '#d9ab72');
+      for (let i = 0; i < 20; i++) for (let y = HI - (i * 83) % 190, n = 0; y < LO; n++) { const L = 150 + ((i * 61 + n * 97) % 130), y0 = Math.max(HI, y), y1 = Math.min(LO, y + L), x = o + i * 10; if (y1 > HI) { quad(x, x + 10, y0, y1, cols[(i * 7 + n * 3) % 5]); quad(x + 3 + (i * 3 + n) % 4, x + 3.7 + (i * 3 + n) % 4, y0 + 12, y1 - 20, 'rgba(120,70,25,.16)'); quad(x, x + 10, y1 - 1.2, y1, 'rgba(90,48,15,.35)'); } y += L; }
+      for (let i = 1; i < 20; i++) quad(o + i * 10 - 0.25, o + i * 10 + 0.25, HI, LO, 'rgba(90,48,15,.28)');
+      quad(o, o + LW, FOUL + 6, LO, 'rgba(120,62,20,.16)'); quad(o, o + LW, FOUL + 6, FOUL + 11, '#3a1d0a'); // Anlauf und Foullinie
+      for (let i = -3; i <= 3; i++) { const x = o + 100 + i * 25, y = 520 + Math.abs(i) * 26, t = (q) => { c.beginPath(); for (const [a, b] of q) c.lineTo(...P(x + a, y + b)); c.closePath(); c.fill(); }; c.fillStyle = '#9c1a14'; t([[0, -24], [-5.5, 14], [0, 7], [5.5, 14]]); }
+      for (const i of [-4, -3, -2, -1, 1, 2, 3, 4]) { const [x, y, k] = P(o + 100 + i * 20, 705); c.fillStyle = 'rgba(70,32,10,.75)'; c.beginPath(); c.ellipse(x, y, 2.3 * k, 1.5 * k, 0, 0, 7); c.fill(); }
     }
-    c.fillStyle = lin(c, 0, 180, 0, H, 'rgba(255,250,235,.32)', 'rgba(255,255,255,0)', 'rgba(70,30,0,.18)'); c.fillRect(0, 176, 360, H);
-    c.save(); c.globalAlpha = 0.5; const g = c.createRadialGradient(180, 330, 10, 180, 330, 120); g.addColorStop(0, 'rgba(255,245,220,.6)'); g.addColorStop(1, 'rgba(255,245,220,0)'); c.fillStyle = g; c.fillRect(60, 210, 240, 260); c.restore();
-    for (const s of [-1, 1]) { // schwarze Rinne, silberne Schiene mit blauen Streifen
-      const X = (x) => (s < 0 ? -x : LW + x), Q = (a, b, col) => quad(X(a), X(b), HI, LO, col); Q(0, 105, '#141216'); Q(2, 27, lin(c, 0, 200, 0, 580, '#050406', '#2c292f')); Q(9, 18, 'rgba(255,255,255,.07)'); Q(30, 78, '#1c1f27'); Q(33, 38, '#1d7fdd'); Q(70, 75, '#1d7fdd');
-      Q(39, 69, lin(c, 0, 205, 0, 580, '#5a616e', '#e6eaf0', '#8d95a3', '#c9cfd8', '#767d8a')); Q(46, 56, 'rgba(255,255,255,.35)'); Q(39, 41, '#4a505c'); Q(67, 69, '#4a505c'); Q(0, 1.6, '#5b3512'); }
-    for (let i = -3; i <= 3; i++) { if (!i) continue; const [x, y, k] = P(100 + i * 25, 590 + Math.abs(i) * 22), u = (100 + i * 25 - 100) * 0.004; c.fillStyle = '#8e1511'; c.beginPath(); c.moveTo(x - u * 20, y - 11 * k); c.lineTo(x - 5 * k, y + 6 * k); c.lineTo(x + 5 * k, y + 6 * k); c.fill(); }
-    quad(0, LW, FOUL + 27, FOUL + 31, '#4a2a10');
-    c.fillStyle = lin(c, 0, 100, 0, 180, '#000', '#0b090d'); c.fillRect(0, 100, 360, 79); c.fillStyle = lin(c, 0, 176, 0, 204, 'rgba(0,0,0,.75)', 'rgba(0,0,0,0)'); c.fillRect(0, 176, 360, 28);
-  }
-  front(c) { // goldene Blenden mit Pins und Kugel über den drei Bahnen
-    c.fillStyle = '#20140f'; c.fillRect(0, 0, 360, 72); c.fillStyle = lin(c, 0, 62, 0, 78, '#1d3f94', '#0b1a44'); c.fillRect(0, 62, 360, 16); for (let i = 0; i < 13; i++) { const x = 15 + i * 27.5, g = c.createRadialGradient(x, 70, 0, x, 70, 13); g.addColorStop(0, '#d9ecff'); g.addColorStop(0.35, 'rgba(110,170,255,.8)'); g.addColorStop(1, 'rgba(60,110,255,0)'); c.fillStyle = g; c.fillRect(x - 13, 58, 26, 24); }
-    c.fillStyle = lin(c, 0, 78, 0, 88, '#8a4a22', '#4a2210'); c.fillRect(0, 78, 360, 9);
-    c.save(); c.translate(0, 87); c.scale(1, 0.74); c.translate(0, -87);
-    for (const x of [-10, 180, 370]) {
-      const w = 90, y = 87, b = 172; c.beginPath(); c.moveTo(x - w, y); c.lineTo(x + w, y); c.lineTo(x + w - 6, b); c.quadraticCurveTo(x, b + 17, x - w + 6, b); c.closePath(); c.fillStyle = lin(c, x - w, 0, x + w, 0, '#6b4d12', '#c79a31', '#e3bc55', '#c79a31', '#6b4d12'); c.fill();
-      c.save(); c.clip(); c.lineWidth = 1; for (let a = -w; a < w; a += 7) for (let e = y; e < b + 18; e += 6) { c.strokeStyle = (a / 7 + e) % 2 ? 'rgba(90,55,5,.35)' : 'rgba(255,235,170,.3)'; c.beginPath(); c.moveTo(x + a, e); c.lineTo(x + a + 3.5, e + 3); c.lineTo(x + a + 7, e); c.stroke(); } c.fillStyle = lin(c, 0, y, 0, b + 14, 'rgba(0,0,0,.35)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.25)'); c.fillRect(x - w, y, w * 2, 110); c.restore();
-      c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - 48, y + 9); c.lineTo(x + 48, y + 9); c.lineTo(x, y + 80); c.closePath(); c.strokeStyle = '#7d5a14'; c.lineWidth = 9; c.stroke(); c.strokeStyle = '#f0cf6d'; c.lineWidth = 6; c.stroke(); c.fillStyle = lin(c, 0, y, 0, y + 80, '#3d7fb5', '#75b5df'); c.fill();
-      for (const [d, r, e] of [[-22, -0.34, 4], [22, 0.34, 4], [-11, -0.16, 1], [11, 0.16, 1], [0, 0, 0]]) { c.save(); c.translate(x + d, y + 56 + e); c.rotate(r); this.kegel(c, 1.12); c.restore(); }
-      orb(c, x, y + 57, 16, KUGEL); c.fillStyle = '#5a0508'; for (const [p, q] of [[-4, -7], [3, -8], [0, -2]]) { c.beginPath(); c.arc(x + p, y + 57 + q, 1.9, 0, 7); c.fill(); }
-      c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.moveTo(x - w + 6, b); c.quadraticCurveTo(x, b + 17, x + w - 6, b); c.lineTo(x + w - 6, b + 6); c.quadraticCurveTo(x, b + 24, x - w + 6, b + 6); c.fill();
-    }
+    for (const o of los) for (const s of [-1, 1]) { // runde Rinne und Kugelrücklauf mit blauen Streifen
+      const X = (x) => o + (s < 0 ? -x : LW + x), Q = (a, b, col) => quad(X(a), X(b), HI, LO, col); Q(0, 52.6, '#15131a');
+      for (const [a, b, col] of [[1.5, 6, '#0a090d'], [6, 11, '#16141b'], [11, 17, '#26242d'], [17, 23, '#34323d'], [23, 27, '#4a4854'], [27, 29.5, '#0c0b10']]) Q(a, b, col);
+      Q(29.5, 52.6, '#1c1f28'); Q(32, 36, '#1f86e6'); Q(38, 52.6, lin(c, 0, hy, 0, H, '#525966', '#e4e9f0', '#969eac', '#ccd2db', '#7b8290')); Q(42, 46, 'rgba(255,255,255,.3)'); Q(38, 39, '#444a56'); Q(0, 1.5, '#4d2b10'); }
+    // Lack: Licht der Leuchten hinten, Spiegelung in der Mitte, vorn etwas dunkler
+    c.save(); c.beginPath(); for (const o of los) { const q = [[o, HI], [o + LW, HI], [o + LW, LO], [o, LO]].map(([x, y]) => P(x, y)); c.moveTo(...q[0]); for (const z of q.slice(1)) c.lineTo(z[0], z[1]); c.closePath(); } c.clip();
+    c.fillStyle = lin(c, 0, hy, 0, H, 'rgba(255,250,235,.38)', 'rgba(255,250,235,.12)', 'rgba(255,255,255,0)', 'rgba(70,30,0,.1)', 'rgba(50,20,0,.3)'); c.fillRect(0, hy, W, H - hy);
+    for (const o of los) { const [x, y] = P(o + 100, 400); c.save(); c.translate(x, y); c.scale(1, 3.2); const g = c.createRadialGradient(0, 0, 4, 0, 0, 62); g.addColorStop(0, 'rgba(255,246,222,.36)'); g.addColorStop(1, 'rgba(255,246,222,0)'); c.fillStyle = g; c.fillRect(-62, -62, 124, 124); c.restore(); }
     c.restore();
-    for (const x of [85, 275]) { c.fillStyle = lin(c, x - 7, 0, x + 7, 0, '#2a0f09', '#8d3b22', '#2a0f09'); c.fillRect(x - 6, 86, 12, 80); }
+    const tief = P(0, 40)[1]; c.fillStyle = lin(c, 0, hy, 0, tief, 'rgba(0,0,0,.6)', 'rgba(0,0,0,0)'); c.fillRect(0, hy, W, tief - hy);
   }
-  kegel(c, k) { // ein Pin, Fuß im Nullpunkt
-    c.save(); c.scale(k, k); c.fillStyle = lin(c, -10, 0, 10, 0, '#d9d4cf', '#fff', '#fbfaf7', '#b5ada6'); c.beginPath(); c.moveTo(-5, 0); c.bezierCurveTo(-13, -14, -8, -22, -4.5, -28); c.bezierCurveTo(-8, -40, 8, -40, 4.5, -28); c.bezierCurveTo(8, -22, 13, -14, 5, 0); c.closePath(); c.fill(); c.strokeStyle = 'rgba(90,75,70,.55)'; c.lineWidth = 0.8; c.stroke();
-    c.fillStyle = '#d31b1f'; c.fillRect(-4.9, -29.4, 9.8, 2); c.fillRect(-5.6, -25.6, 11.2, 2); c.restore();
+  front(c) { // goldene Blenden mit Pins und Kugel über den Bahnen, dahinter die dunkle Pingrube
+    const y0 = 20, b0 = OBEN + 8, hh = b0 - y0, q = hh / 100, w = 305 * K0 / 2 - 7, N = Math.ceil(CX / (w * 2)) + 1;
+    c.fillStyle = lin(c, 0, 0, 0, y0, '#0b1a44', '#1d3f94'); c.fillRect(0, 0, W, y0); for (let x = CX % 27.5; x < W + 14; x += 27.5) { const g = c.createRadialGradient(x, 10, 0, x, 10, 13); g.addColorStop(0, '#d9ecff'); g.addColorStop(0.35, 'rgba(110,170,255,.8)'); g.addColorStop(1, 'rgba(60,110,255,0)'); c.fillStyle = g; c.fillRect(x - 13, 0, 26, 24); }
+    for (let i = -N; i <= N; i++) {
+      const x = CX + i * 305 * K0; c.beginPath(); c.moveTo(x - w, y0); c.lineTo(x + w, y0); c.lineTo(x + w - 5, b0 - 8); c.quadraticCurveTo(x, b0 + 8, x - w + 5, b0 - 8); c.closePath(); c.fillStyle = lin(c, x - w, 0, x + w, 0, '#6b4d12', '#c79a31', '#e3bc55', '#c79a31', '#6b4d12'); c.fill();
+      c.save(); c.clip(); c.lineWidth = 1; for (let a = -w; a < w; a += 7) for (let e = y0; e < b0 + 8; e += 6) { c.strokeStyle = (Math.round(a / 7) + Math.round(e / 6)) % 2 ? 'rgba(90,55,5,.35)' : 'rgba(255,235,170,.3)'; c.beginPath(); c.moveTo(x + a, e); c.lineTo(x + a + 3.5, e + 3); c.lineTo(x + a + 7, e); c.stroke(); } c.fillStyle = lin(c, 0, y0, 0, b0 + 8, 'rgba(0,0,0,.4)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.35)'); c.fillRect(x - w, y0, w * 2, hh + 10); c.restore();
+      c.save(); c.translate(x, y0); c.scale(q, q); c.lineJoin = 'round'; c.beginPath(); c.moveTo(-50, 8); c.lineTo(50, 8); c.lineTo(0, 88); c.closePath(); c.strokeStyle = '#7d5a14'; c.lineWidth = 9; c.stroke(); c.strokeStyle = '#f0cf6d'; c.lineWidth = 6; c.stroke(); c.fillStyle = lin(c, 0, 0, 0, 88, '#3d7fb5', '#75b5df'); c.fill();
+      for (const [d, r, e] of [[-20, -0.36, 2], [20, 0.36, 2], [0, 0, 0]]) { c.save(); c.translate(d, 60 + e); c.rotate(r); this.kegel(c, 0.72); c.restore(); }
+      orb(c, 0, 56, 16, KUGEL); c.fillStyle = '#5a0508'; for (const [a, b] of [[-4, -7], [3, -8], [0, -2]]) { c.beginPath(); c.arc(a, 56 + b, 1.9, 0, 7); c.fill(); } c.restore();
+      const z = x + 305 * K0 / 2; c.fillStyle = lin(c, z - 7, 0, z + 7, 0, '#1a0a07', '#7d3420', '#1a0a07'); c.fillRect(z - 6, y0, 12, hh + 14);
+    }
+    c.fillStyle = lin(c, 0, 0, 0, b0, 'rgba(8,5,12,.15)', 'rgba(8,5,12,.3)', 'rgba(8,5,12,.72)'); c.fillRect(0, y0, W, hh + 14); // Kopfzeile bleibt lesbar
   }
-  pin(c, p, up) {
-    const [x, y0, k] = P(p.x, p.y), y = y0 - (p.ht && p.ht < 0.5 ? Math.sin(p.ht / 0.5 * Math.PI) * 34 * k : 0); // hart getroffene Pins fliegen
-    c.fillStyle = 'rgba(0,0,0,.2)'; c.beginPath(); c.ellipse(x, y + 2, 13 * k, 6 * k, 0, 0, 7); c.fill();
-    if (up) { c.save(); c.globalAlpha = 0.16; c.translate(x, y + 2); c.scale(k, -k * 0.7); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, -14, 8, 14, 0, 0, 7); c.fill(); c.restore(); }
+  kegel(c, k) { // ein Pin in echten Maßen: 72 hoch, 23 breit, Fuß im Nullpunkt
+    c.save(); c.scale(k, k); const form = () => { c.beginPath(); c.moveTo(-5.4, 0); c.bezierCurveTo(-8.5, -7, -11.6, -14, -11.4, -22); c.bezierCurveTo(-11.2, -33, -4.6, -38, -4.4, -47); c.bezierCurveTo(-4.3, -53, -6.6, -56, -6.6, -62); c.bezierCurveTo(-6.6, -75, 6.6, -75, 6.6, -62); c.bezierCurveTo(6.6, -56, 4.3, -53, 4.4, -47); c.bezierCurveTo(4.6, -38, 11.2, -33, 11.4, -22); c.bezierCurveTo(11.6, -14, 8.5, -7, 5.4, 0); c.quadraticCurveTo(0, 1.8, -5.4, 0); c.closePath(); };
+    form(); c.fillStyle = lin(c, -11.5, 0, 11.5, 0, '#c9c3bf', '#fff', '#fffefb', '#e4deda', '#a79d98'); c.fill();
+    c.save(); form(); c.clip(); c.fillStyle = '#d31b1f'; c.fillRect(-12, -50.5, 24, 3.4); c.fillRect(-12, -44.6, 24, 3.4); c.fillStyle = lin(c, 0, -10, 0, 1, 'rgba(110,80,60,0)', 'rgba(110,80,60,.38)'); c.fillRect(-12, -10, 24, 12); c.fillStyle = lin(c, -11, 0, 11, 0, 'rgba(0,0,0,.06)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(60,35,30,.2)'); c.fillRect(-12, -74, 24, 76); c.restore();
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.ellipse(-3.8, -24, 1.7, 7.5, 0.12, 0, 7); c.fill(); c.beginPath(); c.ellipse(-2.4, -64, 1.3, 2.8, 0.2, 0, 7); c.fill();
+    form(); c.strokeStyle = 'rgba(80,62,58,.5)'; c.lineWidth = 0.9; c.stroke(); c.restore();
+  }
+  pin(c, p, up, px, py, hoch = 0) {
+    const [x, y0, k] = P(px, py), y = y0 - (hoch + (!up && p.ht && p.ht < 0.5 ? Math.sin(p.ht / 0.5 * Math.PI) * 52 : 0)) * k; // hart getroffene Pins fliegen
+    c.fillStyle = `rgba(0,0,0,${0.24 * Math.max(0, 1 - hoch / 90)})`; c.beginPath(); c.ellipse(x, y0 + 1, 13 * k, 5.5 * k, 0, 0, 7); c.fill();
+    const mal = (z) => stamp(c, 'kegel' + z.toFixed(2), 0, -36 * z, 28 * z, 78 * z, (q) => { q.translate(0, 36 * z); this.kegel(q, z); });
+    if (up && !hoch) { c.save(); c.globalAlpha = 0.17; c.translate(x, y + 1); c.scale(1, -0.55); mal(k); c.restore(); } // Spiegelung im Lack
     c.save(); c.translate(x, y);
-    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.2 + ((p.x * 7) % 5) / 10); p.lie = Math.min(1, (p.lie || 0) + 0.12); c.rotate(p.rot * p.lie); } else if (p.wt < 1.1) c.rotate(Math.sin(p.wt * 26) * 0.2 * (1 - p.wt / 1.1));
-    const z = k * 1.25; stamp(c, 'kegel' + z.toFixed(2), 0, -18 * z, 28 * z, 44 * z, (q) => { q.translate(0, 18 * z); this.kegel(q, z); }); c.restore();
+    if (!up) { const a = Math.atan2(p.vy, p.vx || 0.01); p.rot ??= (a < -Math.PI / 2 || a > Math.PI / 2 ? -1 : 1) * (1.3 + ((p.x * 7) % 5) / 12); p.lie = Math.min(1, (p.lie || 0) + 0.1); c.translate(0, -8 * k * p.lie); c.rotate(p.rot * sanft(p.lie)); } else if (p.wt < 1.1) c.rotate(Math.sin(p.wt * 26) * 0.14 * (1 - p.wt / 1.1));
+    mal(k); c.restore();
+  }
+  raeumer(c, y, auf) { // Balken der Pinmaschine, kommt von oben herunter
+    const [x0, y0, k] = P(-40, y), x1 = P(LW + 40, y)[0], hh = 30 * k, t = y0 - hh - auf * 90 * k; c.save(); c.globalAlpha = 1 - auf;
+    c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(x0, y0 - 1, x1 - x0, 5 * k); c.fillStyle = '#2b2f3a'; for (const x of [x0 + 5 * k, x1 - 11 * k]) c.fillRect(x, t - 120 * k, 6 * k, 122 * k);
+    c.fillStyle = lin(c, 0, t, 0, t + hh, '#4b5262', '#2a2e39', '#171a22'); rr(c, x0, t, x1 - x0, hh, 3); c.fill(); c.save(); rr(c, x0 + 3, t + hh * 0.3, x1 - x0 - 6, hh * 0.4, 2); c.clip(); c.fillStyle = '#ffc21a'; c.fillRect(x0, t, x1 - x0, hh); c.strokeStyle = '#17131c'; c.lineWidth = 6 * k; for (let x = x0 - 20; x < x1 + 20; x += 15 * k) { c.beginPath(); c.moveTo(x, t + hh); c.lineTo(x + 16 * k, t); c.stroke(); } c.restore(); c.restore();
   }
   ball(c, bx, by) {
-    const [x, y, k] = P(bx, by), r = BR * k; if (by < -65) return;
-    c.save(); c.globalAlpha = 0.2; c.translate(x, y + r * 1.05); c.scale(1, -0.55); orb(c, 0, 0, r * 0.95, KUGEL); c.restore(); // Spiegelung auf der Bahn
-    c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + r * 0.35, r, r * 0.45, 0, 0, 7); c.fill();
-    const bc = KUGEL; orb(c, x, y - r * 0.4, r, bc); c.save(); c.beginPath(); c.arc(x, y - r * 0.4, r, 0, 7); c.clip(); this.ro2.draw(c, x, y - r * 0.4, r, 0.42, 'rgba(255,255,255,.08)'); this.ro.draw(c, x, y - r * 0.4, r, 0.1, '#1b1430'); c.restore();
-    c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.arc(x - r * 0.35, y - r * 0.8, r * 0.22, 0, 7); c.fill();
+    const [x, y, k] = P(bx, by), r = BR * k, m = y - r * 0.72; if (by < -65) return;
+    c.save(); c.globalAlpha = 0.2; c.translate(x, y + r * 0.72); c.scale(1, -0.62); orb(c, 0, 0, r * 0.95, KUGEL); c.restore(); // Spiegelung auf der Bahn
+    c.fillStyle = 'rgba(40,15,0,.38)'; c.beginPath(); c.ellipse(x, y + r * 0.1, r * 0.92, r * 0.34, 0, 0, 7); c.fill();
+    orb(c, x, m, r, KUGEL); c.save(); c.beginPath(); c.arc(x, m, r, 0, 7); c.clip(); this.ro2.draw(c, x, m, r, 0.42, 'rgba(255,255,255,.08)'); this.ro.draw(c, x, m, r, 0.12, '#25060c'); c.fillStyle = lin(c, 0, m + r * 0.3, 0, m + r, 'rgba(255,190,110,0)', 'rgba(255,190,110,.28)'); c.fillRect(x - r, m, r * 2, r); c.restore();
+    c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(x - r * 0.36, m - r * 0.5, r * 0.25, r * 0.15, -0.6, 0, 7); c.fill();
   }
   card(c) { // Anschreibekarten: gelber Kopf, blau = läuft gerade
-    const { frames } = scoreCard(this.p[this.seat].rolls, this.frames), n = this.frames, w = Math.min(54, 352 / n), x0 = 180 - w * n / 2, cur = frames.findIndex((f) => !f.complete), T = (s, x, y, z, m, col = '#151217') => { c.fillStyle = col; c.font = `800 ${z}px Bricolage, sans-serif`; c.fillText(s, x, y, m); };
+    c.save(); c.translate(CX - 180, OBEN);
+    const { frames } = scoreCard(this.p[this.seat].rolls, this.frames), n = this.frames, w = Math.min(46, 348 / n), x0 = 180 - w * n / 2, cur = frames.findIndex((f) => !f.complete), T = (s, x, y, z, m, col = '#151217') => { c.fillStyle = col; c.font = `800 ${z}px Bricolage, sans-serif`; c.fillText(s, x, y, m); };
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (let i = 0; i < n; i++) {
       const f = frames[i] || { rolls: [] }, x = x0 + i * w + 1.5, W = w - 3, last = i === n - 1; let rack = 10;
@@ -137,6 +165,7 @@ export default class {
       const m = last ? 3 : 2, b = (W - 3) / m; for (let k = 0; k < m; k++) { c.fillStyle = '#fbf7e2'; c.fillRect(x + 1.5 + k * b + (k ? 0.75 : 0), 20, b - (k ? 0.75 : 0), 17.5); const s = !last && t[0] === 'X' ? (k ? 'X' : '') : t[k]; if (s) T(s, x + 1.5 + (k + 0.5) * b, 29.6, n > 5 ? 11 : 13, b); }
       c.fillStyle = '#fbf7e2'; c.fillRect(x + 1.5, 39, W - 3, 18.5); if (f.total != null) T(f.total, x + W / 2, 49, n > 5 ? 12.5 : 15, W - 4);
     }
+    c.restore();
   }
   destroy() { clearTimeout(this.wt); this.stage.destroy(); }
 }

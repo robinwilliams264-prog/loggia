@@ -194,7 +194,7 @@ export class Stage {
   }
   // Unbewegtes einmal malen und wiederverwenden: Texturen und Schatten kosten so keine Bildrate.
   layer(key, draw, slot = 0) {
-    const id = key + '|' + this.cv.width, l = this.ls[slot] ||= { cv: document.createElement('canvas') };
+    const id = key + '|' + this.cv.width + 'x' + this.cv.height, l = this.ls[slot] ||= { cv: document.createElement('canvas') };
     if (l.id !== id) {
       l.id = id; l.cv.width = this.cv.width; l.cv.height = this.cv.height;
       const c = l.cv.getContext('2d'); c.setTransform(this.k, 0, 0, this.k, 0, 0); draw(c);
