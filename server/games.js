@@ -298,7 +298,7 @@ export class Rampe extends Lanes {
   snap() { return { ...super.snap(), seed: this.seed }; }
 }
 
-// Basketball: reihum, jeder Zug dauert 24 Sekunden, jeder Korb zählt einen Punkt.
+// Basketball: reihum, jeder Zug dauert 24 Sekunden, jeder Korb zählt einen Punkt, ein Swish zwei.
 export class Korb {
   static modes = KB.KORB_MODES; static min = 2; static max = 4; static solo = true;
   constructor(o) {
@@ -320,11 +320,11 @@ export class Korb {
     if (d.k !== 'wurf' || this.over || this.paused || p !== this.turn || !KB.validWurf(d)) return;
     const jetzt = (Date.now() - this.start) * KB.TICKS; // Wurfzeit muss zur Serveruhr passen; etwas Netzverzögerung ist erlaubt
     if (d.t < 0 || d.t > KB.SEK * 1000 * KB.TICKS || d.t > jetzt + 100 || d.t < jetzt - 480 || d.t < this.letzter + KB.WARTE) return;
-    const w = { a: d.a, p: d.p, t: d.t }, r = KB.wurf(w, this.runde); this.letzter = d.t; if (r.drin) this.pts[p]++;
+    const w = { a: d.a, p: d.p, t: d.t }, r = KB.wurf(w, this.runde); this.letzter = d.t; this.pts[p] += r.pt;
     this.klar = this.start + (d.t + r.n) / KB.TICKS;
     this.emit({ k: 'wurf', p, d: w });
   }
-  end(reason = 'meiste Körbe') {
+  end(reason = 'meiste Punkte') {
     if (this.over) return;
     this.stop();
     const live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0), best = Math.max(...live.map((i) => this.pts[i]));

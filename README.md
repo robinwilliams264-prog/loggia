@@ -10,7 +10,7 @@ Elf Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfu
 - **Ludo** (1–4): einzeln oder im Doppel 2 gegen 2, kurz oder lang, Sternfelder sicher oder aus. Raus geht es mit 6 oder 1, mit allen Figuren im Häuschen hat man drei Versuche. Allein geht es gegen drei Computer.
 - **Blechschaden** (2–4): Roboter-Arena von der Seite auf acht Karten. Alle planen gleichzeitig Sprung, Rakete oder eine von zwei Spezialwaffen, die gepunktete Linie zeigt die Flugbahn. Nach ein paar Zügen kommen angekündigte Luftangriffe. Fallen alle im selben Zug aus, gewinnen alle, die noch dabei waren.
 - **Becherwurf** (2): 5 Runden mit je zwei Würfen oder bis alle Becher weg sind. Beide drin heißt zwei Bonuswürfe.
-- **Basketball** (2–4): reihum je 24 Sekunden auf den Korb werfen, 3 oder 5 Runden. In Runde 1 steht der Korb, in Runde 2 fährt er seitlich, ab Runde 3 auch hoch und runter.
+- **Basketball** (2–4): reihum je 24 Sekunden auf den Korb werfen, 3 oder 5 Runden. Ein Korb zählt 1 Punkt, ein Swish ohne Ring und Brett 2. In Runde 1 steht der Korb, in Runde 2 fährt er seitlich, ab Runde 3 auch hoch und runter.
 - **Kugelrampe** (2–4): neun Kugeln pro Runde, wandernde Bonustaschen mit ×2 und ×3, auch ohne Bonus.
 - **Reversi** (2): Feld antippen, dann bestätigen.
 - **Bowling** (2–4) und **Vier in Reihe** (2)

@@ -401,11 +401,24 @@ test('Basketball: Regeln, Reihenfolge, Pause und Aufgeben', () => {
   let g = neu(3, 'drei'); const folge = []; const auf = () => { g.start = Date.now() - 1000; };
   assert.equal(g.input(1, { k: 'wurf', a: 0, p: 620, t: 0 }), undefined); assert.equal(g.pts[1], 0, 'vor dem Start zählt nichts');
   auf(); g.input(0, { k: 'wurf', a: 0, p: 620, t: 200 }); assert.equal(g.pts[0], 0, 'nicht dran');
-  g.input(1, { k: 'wurf', a: 0, p: 620, t: 200 }); g.input(1, { k: 'wurf', a: 0, p: 620, t: 230 }); assert.equal(g.pts[1], 1, 'zu schnell hintereinander');
-  g.input(1, { k: 'wurf', a: 0, p: 620, t: 2000 }); g.input(1, { k: 'wurf', a: 'x', p: 1, t: 240 }); assert.equal(g.pts[1], 1);
-  g.pause(); g.input(1, { k: 'wurf', a: 0, p: 620, t: 330 }); assert.equal(g.pts[1], 1); g.resume(); assert.equal(ev.at(-1).k, 'zug'); assert.equal(ev.at(-1).turn, 1);
+  g.input(1, { k: 'wurf', a: 0, p: 620, t: 200 }); g.input(1, { k: 'wurf', a: 0, p: 620, t: 230 }); assert.equal(g.pts[1], 2, 'zu schnell hintereinander');
+  g.input(1, { k: 'wurf', a: 0, p: 620, t: 2000 }); g.input(1, { k: 'wurf', a: 'x', p: 1, t: 240 }); assert.equal(g.pts[1], 2);
+  g.pause(); g.input(1, { k: 'wurf', a: 0, p: 620, t: 330 }); assert.equal(g.pts[1], 2); g.resume(); assert.equal(ev.at(-1).k, 'zug'); assert.equal(ev.at(-1).turn, 1);
   while (!g.over) { folge.push([g.turn, g.runde]); if (folge.length === 5) { g.forfeit(g.turn); } else g.next(); }
   assert.deepEqual(folge.map((f) => f.join('')).join(' '), '10 20 00 11 21 01 12 02'); clearTimeout(g.fin); assert.ok(!res);
   g = neu(2, 'fuenf'); for (let i = 0; i < 9; i++) g.next(); assert.equal(g.runde, 4); g.forfeit(0); assert.ok(g.over); clearTimeout(g.fin);
   g = neu(1, 'drei'); assert.equal(g.turn, 0); g.stop();
+});
+
+test('Basketball: Swish zählt 2, mit Ring oder Brett 1, daneben 0', () => {
+  const n = { 0: 0, 1: 0, 2: 0 };
+  for (let p = 0; p <= 1000; p += 10) for (let a = -120; a <= 120; a += 10) for (const r of [0, 1, 2]) {
+    const d = { a, p, t: 500 }, w = KB.wurf(d, r), b = KB.newBall(d, r); let beruehrt = false;
+    while (!b.over && !b.drin) { KB.stepBall(b); if (b.ring || b.brett) beruehrt = true; }
+    assert.equal(w.pt, b.drin ? (beruehrt ? 1 : 2) : 0); assert.equal(w.glatt, w.pt === 2); n[w.pt]++;
+  }
+  assert.ok(n[2] > 50 && n[1] > n[2], JSON.stringify(n));
+  const g = new Korb({ n: 1, mode: 'drei', first: 0, solo: true, emit() {}, finish() {} }); g.start = Date.now() - 1500;
+  const eins = Array.from({ length: 100 }, (_, i) => i * 10).find((p) => KB.wurf({ a: 0, p, t: 200 }, 0).pt === 1);
+  g.input(0, { k: 'wurf', a: 0, p: 620, t: 50 }); assert.equal(g.pts[0], 2); g.input(0, { k: 'wurf', a: 0, p: eins, t: 200 }); assert.equal(g.pts[0], 3); g.input(0, { k: 'wurf', a: 800, p: 620, t: 340 }); assert.equal(g.pts[0], 3); g.stop();
 });

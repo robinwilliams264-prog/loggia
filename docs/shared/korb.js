@@ -49,5 +49,7 @@ export function stepBall(b) {
   if (b.y < BR && b.vy < 0) { b.y = BR; b.boden = -b.vy; b.vy *= -0.58; b.vx *= 0.8; b.vz *= 0.8; b.huepf = (b.huepf || 0) + 1; }
   if (b.n > 700 || b.huepf > 2 || Math.abs(b.x) > 900) b.over = true;
 }
+// Swish: ohne Ring oder Brett zu berühren, zählt doppelt
+export const punkte = (traf) => (traf ? 1 : 2);
 // Ganzer Wurf auf einmal: Trifft er, und nach wie vielen Schritten?
-export function wurf(d, runde) { const b = newBall(d, runde); let stoesse = 0; while (!b.over && !b.drin) stepBall(b); stoesse = b.traf; return { drin: b.drin > 0, n: b.n, glatt: b.drin > 0 && !stoesse }; }
+export function wurf(d, runde) { const b = newBall(d, runde); let stoesse = 0; while (!b.over && !b.drin) stepBall(b); stoesse = b.traf; return { drin: b.drin > 0, n: b.n, glatt: b.drin > 0 && !stoesse, pt: b.drin ? punkte(stoesse) : 0 }; }

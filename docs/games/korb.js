@@ -1,4 +1,4 @@
-import { KORB_MODES, SEK, TICKS, DT, WARTE, BR, RR, ZR, BRETT, korb, newBall, stepBall } from '../shared/korb.js';
+import { KORB_MODES, SEK, TICKS, DT, WARTE, BR, RR, ZR, BRETT, korb, punkte, newBall, stepBall } from '../shared/korb.js';
 import { Stage, Roller, Sparks, fx, h, swipe, flick, rr, lin, orb, stamp, shout } from '../ui.js';
 // Bildschirm: Höhe mindestens 760 Einheiten, der Ball liegt immer gleich weit über dem unteren Rand. k = Maßstab in der Tiefe z, am Ring genau 1.
 let W = 360, H = 760, CX = 180, Y0 = 325; const AUGE = 260, K = (z) => 900 / (600 + z), P = (x, y, z) => { const k = K(z); return [CX + x * k, Y0 + (AUGE - y) * k, k]; };
@@ -24,7 +24,7 @@ export default class {
   zug(s) { // neuer Zug oder Wiedereinstieg
     const neu = this.start !== s.start || this.turn !== s.turn; this.pts = [...s.pts]; this.out = s.out; this.turn = s.turn; this.runde = s.runde; this.start = s.start; this.fertig = s.turn < 0; this.setScores(this.pts); this.setTurn(s.turn); this.setTimer(s.deadline);
     if (!neu) return;
-    this.vt = undefined; this.balls = []; this.letzter = -WARTE * 9; this.soll = null; this.zaehl = null; this.sek = 6; this.serie = 0; this.zu = false;
+    this.vt = undefined; this.balls = []; this.swish = null; this.letzter = -WARTE * 9; this.soll = null; this.zaehl = null; this.sek = 6; this.serie = 0; this.zu = false;
     if (this.fertig) { this.status('Schluss!'); return; }
     this.setMid(h('small', {}, 'RUNDE'), `${s.runde + 1}/${this.runden}`); this.sage();
   }
@@ -44,9 +44,9 @@ export default class {
     this.balls.push({ b: newBall(d, this.runde), ro: this.hand, alt: null, weg: 0 }); this.hand = this.roller(); if (this.turn !== this.seat) fx('throw', 0.4); }
   treffer(q) {
     const eigen = this.turn === this.seat, h0 = korb(this.runde, this.tick()), [x, y] = P(h0.x, h0.y, ZR), glatt = !q.b.traf;
-    this.pts[this.turn]++; this.serie++; this.setScores(this.pts); fx('korb', glatt ? 1 : 0.7); if (eigen) fx('sink');
-    this.pop = { t: 0, s: '+1', x: h0.x }; this.netz = { t: 0, v: glatt ? 1 : 0.7, x: Math.max(-1, Math.min(1, q.b.vx / 200)) };
-    this.sp.add(x, y + 26, glatt ? 18 : 9, ['#ffb13d', '#fff', '#ffd97a'], 130, { up: 50, r: 2.6 });
+    this.pts[this.turn] += punkte(q.b.traf); this.serie++; this.setScores(this.pts); if (glatt) fx('swish', eigen ? 1 : 0.6); else { fx('korb', 0.7); if (eigen) fx('sink'); }
+    this.pop = { t: 0, s: `+${punkte(q.b.traf)}` }; if (glatt) this.swish = { t: 0 }; this.netz = { t: 0, v: glatt ? 1 : 0.7, x: Math.max(-1, Math.min(1, q.b.vx / 200)) };
+    this.sp.add(x, y + 26, glatt ? 34 : 9, glatt ? ['#7cc0ff', '#fff', '#ffd97a', '#2a9bff'] : ['#ffb13d', '#fff', '#ffd97a'], glatt ? 230 : 130, { up: glatt ? 90 : 50, r: glatt ? 3.2 : 2.6 });
     if (this.tick() > ENDE) { this.ruf = { t: 0, s: 'BUZZER!' }; fx('goal'); } else if (this.serie >= 3 && this.serie % 3 === 0) { this.ruf = { t: 0, s: `${this.serie} IN FOLGE!` }; if (eigen) fx('goal'); }
   }
   lauf(q, tick, dt) {
@@ -72,17 +72,17 @@ export default class {
     this.staender(c, k0);
     const hinten = this.balls.filter((q) => q.p[2] > BRETT.z), vorn = this.balls.filter((q) => q.p[2] <= ZR - RR || (q.b.huepf && q.p[2] < ZR)), mitte = this.balls.filter((q) => !hinten.includes(q) && !vorn.includes(q));
     for (const q of this.balls) this.schatten(c, q.p, 1 - q.weg);
-    hinten.forEach((q) => this.ball(c, q)); this.brett(c, k0); this.ring(c, k0, false); mitte.forEach((q) => this.ball(c, q)); this.ring(c, k0, true);
+    hinten.forEach((q) => this.ball(c, q)); this.brett(c, k0); if (this.swish) this.glanz(c, k0, dt); this.ring(c, k0, false); mitte.forEach((q) => this.ball(c, q)); this.ring(c, k0, true);
     vorn.sort((a, b) => b.p[2] - a.p[2]).forEach((q) => this.ball(c, q));
     const da = !this.fertig && T < ENDE ? Math.min(1, (T - this.letzter - WARTE * 0.35) / (WARTE * 0.6)) : 0;
     if (da > 0) { // nächster Ball rollt von unten herein
       const u = 1 - (1 - da) * (1 - da), y = BR - 130 * (1 - u); if (da < 1) this.hand.roll(0, -260 * dt, 42); this.schatten(c, [0, BR, 0], u); this.ball(c, { p: [0, y, 0], ro: this.hand, weg: 0 });
       if (this.dran() && !this.sw.on && T > 0 && this.t - (this.ruhe ||= this.t) > 1.2) { c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; for (let q = 0; q < 3; q++) { c.globalAlpha = 0.2 + 0.6 * Math.max(0, Math.sin(this.t * 4 - q)); const yy = H - 152 - q * 24; c.beginPath(); c.moveTo(CX - 12, yy + 6); c.lineTo(CX, yy - 6); c.lineTo(CX + 12, yy + 6); c.stroke(); } c.globalAlpha = 1; }
     }
-    if (this.pop) { this.pop.t += dt; const u = this.pop.t / 0.9; if (u >= 1) this.pop = null; else { const [x, y] = P(k0.x + 74, k0.y + 4 + 62 * u, ZR); c.save(); c.globalAlpha = Math.min(1, (1 - u) * 2.5); c.translate(x, y); const z = u < 0.15 ? 0.5 + u * 4.2 : 1.13 - Math.min(0.13, (u - 0.15)); c.scale(z, z); c.font = '800 40px Bricolage, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = 'rgba(90,35,5,.55)'; c.strokeText('+1', 0, 0); c.fillStyle = '#ffb63a'; c.fillText('+1', 0, 0); c.restore(); } }
+    if (this.pop) { this.pop.t += dt; const u = this.pop.t / 0.9; if (u >= 1) this.pop = null; else { const [x, y] = P(k0.x + 74, k0.y + 4 + 62 * u, ZR); c.save(); c.globalAlpha = Math.min(1, (1 - u) * 2.5); c.translate(Math.min(W - 40, x), y); const z = u < 0.15 ? 0.5 + u * 4.2 : 1.13 - Math.min(0.13, (u - 0.15)); c.scale(z, z); c.font = `800 ${this.pop.s === '+2' ? 54 : 40}px Bricolage, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 7; c.strokeStyle = 'rgba(90,35,5,.55)'; c.strokeText(this.pop.s, 0, 0); c.fillStyle = this.pop.s === '+2' ? '#ffe04a' : '#ffb63a'; c.fillText(this.pop.s, 0, 0); c.restore(); } }
     if (this.sw.on || this.letzter > T - 300) this.ruhe = 0;
     this.sw.draw(c); if (this.dran()) this.sw.meter(c, W - 24, H - 270, 140);
-    this.sp.draw(c, dt); this.ansage(c, T);
+    this.sp.draw(c, dt); if (this.swish) { const [x, y] = P(k0.x, k0.y, ZR); shout(c, 'SWISH!', Math.max(105, Math.min(W - 105, x)), y + 112, this.swish.t, 0.95, 'blau', 50); } this.ansage(c, T);
     if (this.ruf) { this.ruf.t += dt; shout(c, this.ruf.s, CX, H - 300, this.ruf.t, 1.1, 'feuer', 52); }
     // Die letzten fünf Sekunden ticken
     const rest = Math.ceil((ENDE - T) / 240); if (!this.fertig && rest <= 5 && rest > 0 && rest < this.sek) { this.sek = rest; fx('tick', 0.4 + (5 - rest) * 0.12); }
@@ -94,6 +94,14 @@ export default class {
     const t = this.t - this.zt, y = H - 290;
     if (z === 'r') { shout(c, `RUNDE ${this.runde + 1}`, CX, y, t, 9, 'feuer', 62); const s = this.names.length > 1 ? `${this.turn === this.seat ? 'Du bist' : this.names[this.turn] + ' ist'} dran` : ''; c.textAlign = 'center'; c.textBaseline = 'middle'; [[TEXT[this.runde], 18, 58], [s, 16, 84]].forEach(([q, g, d]) => { if (!q) return; c.font = `700 ${g}px Bricolage, sans-serif`; const w = c.measureText(q).width + 26; c.fillStyle = 'rgba(27,20,48,.78)'; rr(c, CX - w / 2, y + d - 13, w, 26, 13); c.fill(); c.fillStyle = '#fff'; c.fillText(q, CX, y + d + 1); }); }
     else shout(c, z, CX, y, t, z === 'LOS!' ? 0.55 : 0.6, 'feuer', z === 'LOS!' ? 74 : 92);
+  }
+  glanz(c, k0, dt) { // Swish: Strahlen und Lichtringe um den Korb
+    const s = this.swish; s.t += dt; const u = s.t / 0.95; if (u >= 1) { this.swish = null; return; }
+    const [x, y] = P(k0.x, k0.y, ZR), a = Math.min(1, u * 9) * (1 - u) * (1 - u), g = c.createRadialGradient(x, y, 6, x, y, 130); c.save(); c.globalCompositeOperation = 'lighter';
+    g.addColorStop(0, `rgba(150,205,255,${0.85 * a})`); g.addColorStop(1, 'rgba(60,130,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, 130, 0, 7); c.fill();
+    for (let i = 0; i < 12; i++) { const w = i * Math.PI / 6 + this.t * 0.9, l = 74 + 66 * Math.min(1, u * 3) - (i % 2) * 26; c.fillStyle = `rgba(190,225,255,${0.42 * a})`; c.beginPath(); c.moveTo(x + Math.cos(w) * 20, y + Math.sin(w) * 20); c.lineTo(x + Math.cos(w - 0.09) * l, y + Math.sin(w - 0.09) * l); c.lineTo(x + Math.cos(w + 0.09) * l, y + Math.sin(w + 0.09) * l); c.fill(); }
+    for (const d of [0, 0.16]) { const v = Math.min(1, Math.max(0, (u - d) * 1.9)); if (v <= 0 || v >= 1) continue; const e = 1 - (1 - v) * (1 - v); c.strokeStyle = `rgba(200,230,255,${0.9 * (1 - v)})`; c.lineWidth = 7 * (1 - v) + 1; c.beginPath(); c.ellipse(x, y, RR + 74 * e, 12 + 30 * e, 0, 0, 7); c.stroke(); }
+    c.restore();
   }
   // ---------- Zeichnen ----------
   schatten(c, [x, y, z], a) { const [sx, sy, k] = P(x, 0, Math.min(z, 470)), u = Math.max(0.25, 1 - y / 700); c.fillStyle = `rgba(15,8,25,${0.42 * a * u})`; c.beginPath(); c.ellipse(sx, sy, BR * k * (0.7 + 0.4 * u), BR * k * 0.26, 0, 0, 7); c.fill(); }

@@ -149,6 +149,7 @@ const SFX = {
   post: [(v) => { tone(near(1240), 0.28, 0.1 + 0.18 * v, 'triangle', 1180); tone(near(2110), 0.16, 0.1 * v, 'sine', 2050); hiss(3000, 0.03, 0.3 * v); }, (v) => [Math.round(14 + 26 * v), 30, 12], 3], // Pfosten
   pin: [(v) => { hiss(near(1900), 0.05, 0.3 * v); tone(near(880), 0.06, 0.16 * v, 'triangle', 420); }, (v) => Math.round(6 + 16 * v), 1],
   korb: [(v) => { hiss(near(3400), 0.16, 0.34 * v); hiss(near(1500), 0.24, 0.2 * v); tone(near(240), 0.1, 0.1 * v, 'sine', 120); }, [16, 26, 34], 3], // Ball rauscht durchs Netz
+  swish: [() => { hiss(4200, 0.26, 0.42); hiss(2100, 0.34, 0.26); [784, 1175, 1568].forEach((f, i) => tone(f, 0.24, 0.13, 'triangle', f, 0.05 + i * 0.06)); }, [18, 22, 26, 22, 60], 4],
   ring: [(v) => { tone(near(520), 0.22, 0.08 + 0.16 * v, 'triangle', 480); tone(near(1310), 0.14, 0.07 * v, 'sine', 1260); hiss(1800, 0.03, 0.22 * v); }, (v) => [Math.round(10 + 24 * v), 24, 8], 2],
   brett: [(v) => { hiss(near(800), 0.06, 0.4 * v); tone(near(190), 0.13, 0.32 * v, 'triangle', 95); }, (v) => Math.round(9 + 26 * v), 2],
   dribbel: [(v) => { tone(near(135), 0.12, 0.4 * v, 'sine', 58); hiss(near(420), 0.04, 0.2 * v); }, (v) => Math.round(5 + 14 * v), 1],
