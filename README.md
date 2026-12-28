@@ -11,9 +11,10 @@ Elf Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfu
 - **Blechschaden** (2–4): Roboter-Arena von der Seite auf acht Karten. Alle planen gleichzeitig Sprung, Rakete oder eine von zwei Spezialwaffen, die gepunktete Linie zeigt die Flugbahn. Nach ein paar Zügen kommen angekündigte Luftangriffe. Fallen alle im selben Zug aus, gewinnen alle, die noch dabei waren.
 - **Becherwurf** (2): 5 Runden mit je zwei Würfen oder bis alle Becher weg sind. Beide drin heißt zwei Bonuswürfe.
 - **Basketball** (2–4): reihum je 24 Sekunden auf den Korb werfen, 3 oder 5 Runden. Ein Korb zählt 1 Punkt, ein Swish ohne Ring und Brett 2. In Runde 1 steht der Korb, in Runde 2 fährt er seitlich, ab Runde 3 auch hoch und runter.
-- **Kugelrampe** (2–4): neun Kugeln pro Runde, wandernde Bonustaschen mit ×2 und ×3, auch ohne Bonus.
+- **Kugelrampe** (2–4): reihum immer drei Kugeln, neun pro Runde, wandernde Bonustaschen mit ×2 und ×3, auch ohne Bonus.
 - **Reversi** (2): Feld antippen, dann bestätigen.
-- **Bowling** (2–4) und **Vier in Reihe** (2)
+- **Bowling** (2–4): reihum, jeder wirft sein Frame zu Ende. Die anderen sehen live zu, wie die Kugel geschoben und geworfen wird.
+- **Vier in Reihe** (2)
 
 ## Starten
 

@@ -1,5 +1,5 @@
 // Kugelrampe: Kugel rollt über die Schanze und landet im Fächer.
-export const ROUND = 9;
+export const ROUND = 9, ZUG = 3; // neun Kugeln pro Runde, immer drei am Stück, dann ist der Nächste dran
 export const RAMPE_GROUPS = [{ label: 'Runden', opts: { eins: '1', zwei: '2', drei: '3' } }, { label: 'Multiplikatoren', opts: { mit: 'an', ohne: 'aus' } }];
 export const RAMPE_MODES = {};
 ['eins', 'zwei', 'drei'].forEach((k, i) => { for (const m of ['mit', 'ohne']) { const n = i + 1, multi = m === 'mit', name = n > 1 ? `${n} Runden` : '1 Runde'; RAMPE_MODES[`${k}-${m}`] = { label: name, name: name + (multi ? '' : ', ohne Multiplikatoren'), info: `${n > 1 ? n + ' × ' : ''}9 Kugeln${!multi ? ', jede Tasche zählt einfach' : n > 2 ? ', in Runde 3 mit zwei Multiplikatoren' : ', mit ×2 und ×3'}`, balls: 9 * n, multi }; } });

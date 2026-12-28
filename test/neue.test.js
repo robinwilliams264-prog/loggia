@@ -84,13 +84,13 @@ test('Blech: jede Runde endet, Rechnung wiederholbar, Schwerkraft, Waffen und Ki
 test('Klassen: Partien kommen zu genau einem Ergebnis', async () => {
   const ends = [], o = (x) => ({ bot: -1, first: 0, emit() {}, finish: (r) => ends.push(r), ...x });
   const b = new Bowling(o({ mode: 'fuenf', n: 2 }));
-  for (const i of [0, 1]) for (let k = 0; k < 14; k++) { b.p[i].busy = 0; b.input(i, { k: 'roll', x: i ? 20 : 100, a: i ? -100 : 4, v: 700, s: 0 }); }
-  for (const x of b.p) { assert.ok(x.done); x.busy = 0; }
+  for (let k = 0; k < 40 && b.turn >= 0; k++) { const i = b.turn; b.busy = 0; b.input(i, { k: 'roll', x: i ? 20 : 100, a: i ? -100 : 4, v: 700, s: 0 }); }
+  for (const x of b.p) assert.ok(x.done);
   const r = new Rampe(o({ mode: 'eins-mit', n: 3 }));
-  for (let i = 0; i < 3; i++) for (let k = 0; k < 9; k++) { r.p[i].busy = 0; r.input(i, { k: 'roll', a: 0, p: i === 2 ? 0 : 596 }); }
+  for (let k = 0; k < 27; k++) { r.busy = 0; r.input(r.turn, { k: 'roll', a: 0, p: r.turn === 2 ? 0 : 596 }); } assert.equal(r.turn, -1);
   const s = new Blech(o({ mode: 'zwei', n: 3 })); s.forfeit(0); assert.equal(s.over, undefined); s.forfeit(2);
   assert.deepEqual(ends[0].winners, [1]); assert.ok(r.p[0].mi[0] <= 9);
-  await new Promise((x) => setTimeout(x, 4500));
+  await new Promise((x) => setTimeout(x, 7500));
   assert.equal(ends.length, 3);
   assert.deepEqual(ends.find((e) => e.scores.length === 2).winners, [0]);
   assert.deepEqual(ends.find((e) => e.scores.length === 3 && e.scores[0] > 5), { winners: [0, 1], scores: r.p.map((x) => x.total), reason: 'meiste Punkte' });
@@ -433,4 +433,15 @@ test('Becherwurf: knapp am Rand kreist der Ball und fällt dann hinein', () => {
 });
 test('Bowling: angetippte Pins wackeln und kippen manchmal nach', () => {
   const all = Array(10).fill(true); let nach = 0; for (let x = 30; x <= 170; x += 2) for (const a of [-50, -25, 0, 25, 50]) { const w = newRoll({ x, a, v: 640, s: 0 }, all); let k = false; while (!w.over) { stepRoll(w); if (w.pins.some((p) => p.kipp === 1)) k = true; } if (k) nach++; assert.ok(w.pins.every((p) => !(p.up && p.kipp))); } assert.ok(nach > 15 && nach < 120, String(nach));
+});
+
+test('Bowling und Kugelrampe: reihum, nur wer dran ist wirft, alle bekommen jeden Wurf', async () => {
+  const { g, ev } = mk(Bowling, { mode: 'fuenf', n: 3, first: 1 }), rinne = { k: 'roll', x: 20, a: -300, v: 700, s: 0 }, wurf = (i, d = rinne) => { g.busy = 0; g.input(i, d); };
+  assert.equal(g.turn, 1); wurf(0); wurf(2); assert.equal(ev.length, 0, 'nicht dran'); wurf(1); assert.equal(g.turn, 1, 'zweiter Wurf'); g.input(1, rinne); assert.equal(ev.length, 1, 'Kugel rollt noch'); wurf(1); assert.equal(g.turn, 2); assert.deepEqual(ev.map((e) => [e.k, e.p, e.turn]), [['roll', 1, 1], ['roll', 1, 2]]); assert.ok(ev[1].deadline > Date.now() + 25000);
+  g.input(2, { k: 'schieb', x: 60 }); g.input(0, { k: 'schieb', x: 60 }); g.input(2, { k: 'schieb', x: 'x' }); assert.equal(ev.filter((e) => e.k === 'schieb').length, 1);
+  g.pause(); wurf(2); assert.equal(ev.filter((e) => e.k === 'roll').length, 2, 'Pause'); g.resume(); assert.equal(ev.at(-1).k, 'zug'); g.forfeit(2); assert.equal(g.turn, 0); assert.deepEqual([ev.at(-1).k, ev.at(-1).turn], ['out', 0]);
+  for (let k = 0; k < 60 && g.turn >= 0; k++) wurf(g.turn); assert.ok(g.p[0].done && g.p[1].done && g.p[0].rolls.length === 10); g.stop();
+  const s = mk(Bowling, { mode: 'fuenf', n: 2 }).g; let alt; for (let k = 0; k < 400 && s.turn >= 0; k++) { alt = s.turn; const n = s.p[alt].rolls.length; s.busy = 0; s.werfen(alt, s.zufall(), true); if (s.p[alt].rolls[n] === 10 && !s.p[alt].done && scoreCard(s.p[alt].rolls, 5).frames.filter((f) => f.complete).length < 5 && n === 0) assert.notEqual(s.turn, alt, 'Strike: gleich der Nächste'); } assert.equal(s.turn, -1); s.stop();
+  const r = mk(Rampe, { mode: 'eins-mit', n: 2 }), folge = []; for (let k = 0; k < 18; k++) { folge.push(r.g.turn); r.g.busy = 0; r.g.input(r.g.turn, { k: 'roll', a: 0, p: 500 }); } assert.equal(folge.join(''), '000111000111000111'); assert.equal(r.g.turn, -1); r.g.stop();
+  const solo = mk(Bowling, { mode: 'fuenf', n: 1 }).g; for (let k = 0; k < 30 && solo.turn >= 0; k++) { solo.busy = 0; solo.input(0, rinne); } assert.ok(solo.p[0].done); assert.equal(solo.deadline, 0); solo.stop();
 });

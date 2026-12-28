@@ -22,14 +22,14 @@ export default class {
   constructor(x, snap) {
     Object.assign(this, x);
     this.frames = BOWL_MODES[x.mode].frames; this.stage = new Stage(x.box, W, H, (w, hh) => this.ansicht(w, hh));
-    this.p = snap.p; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.seat].standing; this.ro = new Roller([[-0.16, 0.2, 1], [0.16, 0.2, 1], [0, -0.16, 1]]); this.ro2 = new Roller(Array.from({ length: 9 }, (_, i) => [Math.cos(i * 2.4), Math.sin(i * 2.4) * 0.8, Math.cos(i * 1.7)]));
-    this.sw = swipe(this.stage, { ganz: true, can: () => !this.anim && !this.wait && !this.p[this.seat].done,
-      move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / P(0, FOUL)[2])); const n = Math.round(this.x / 10); if (n !== this.nx) { this.nx = n; fx('tick', 0.3); } }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
+    this.p = snap.p; this.turn = snap.turn; this.wer = Math.max(0, snap.turn); this.queue = []; this.x = 100; this.t = 0; this.sp = new Sparks(); this.st = this.p[this.wer].standing; this.ro = new Roller([[-0.16, 0.2, 1], [0.16, 0.2, 1], [0, -0.16, 1]]); this.ro2 = new Roller(Array.from({ length: 9 }, (_, i) => [Math.cos(i * 2.4), Math.sin(i * 2.4) * 0.8, Math.cos(i * 1.7)]));
+    this.sw = swipe(this.stage, { ganz: true, can: () => this.dran(),
+      move: (dx) => { this.x = Math.max(BR, Math.min(LW - BR, this.x + dx / P(0, FOUL)[2])); const n = Math.round(this.x / 10); if (n !== this.nx) { this.nx = n; fx('tick', 0.3); } this.zeig(); }, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'),
       go: ({ speed, pts }) => {
         this.x = Math.round(this.x); const d = wurf(this.x, pts, speed);
         this.send({ k: 'roll', ...d }); this.start(d); // sofort losrollen, der Server zählt gleich mit
-        clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 6000); } });
-    this.setTimer(snap.ends); this.show(); this.status('Kugel schieben, dann wischen: Sie folgt deiner Linie.'); this.stage.fit();
+        clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) { this.anim = null; this.next(); } }, 6000); } });
+    this.show(); this.zug(snap, true); this.stage.fit();
   }
   ansicht(w, hh) { // füllt den ganzen Platz: hinten die Pins gleich unter den Anschreibekarten, vorn die Kugel über dem unteren Rand
     H = Math.max(600, 360 * hh / w); W = H * w / hh; CX = W / 2;
@@ -37,27 +37,43 @@ export default class {
     const s0 = OBEN + 112, sF = H - 84; V = (sF - s0) / (KF - K0); U = s0 - V * K0; return [W, H];
   }
   show() { this.setScores(this.p.map((q) => q.total)); }
-  on(d) {
-    if (d.k === 'out') { this.p[d.p].out = true; return; }
-    if (d.k !== 'roll') return;
-    if (d.p !== this.seat) { this.p[d.p] = d.s; this.show(); this.note(`${this.names[d.p]}: ${d.d.down === 10 ? 'Strike!' : d.d.down + (d.d.down === 1 ? ' Pin' : ' Pins')}`); return; }
-    if (!this.anim) this.start(d.d);
-    this.anim.d = d;
+  dran() { return this.turn === this.seat && !this.anim && !this.queue.length && !this.p[this.seat].done; }
+  // Mitspieler sehen, wie die Kugel vor dem Wurf hin und her geschoben wird
+  zeig() { if (this.names.length < 2 || this.zt) return; this.zt = setTimeout(() => { this.zt = 0; if (this.dran()) this.send({ k: 'schieb', x: Math.round(this.x) }); }, 130); }
+  zug(d, start) { // Wer ist dran? Alle schauen auf seine Bahn und seine Karte
+    const neu = this.turn !== d.turn || start; this.turn = d.turn; this.setTurn(d.turn); this.setTimer(d.deadline);
+    if (d.turn < 0) return; const allein = this.names.length < 2, me = d.turn === this.seat, zweiter = this.p[d.turn].standing.some((q) => !q);
+    if (neu) { this.wer = d.turn; this.st = this.p[d.turn].standing; this.x = 100; this.ziel = null; this.lx = undefined; if (!allein && !start) { this.neu = 0; this.ruf = { t: 0, s: me ? 'DU BIST DRAN!' : `${this.names[d.turn]} ist dran` }; if (me) fx('goal', 0.4); } }
+    this.status(allein ? 'Kugel schieben, dann wischen: Sie folgt deiner Linie.' : me ? `Du bist dran${zweiter ? ': noch ein Wurf' : ''}. Kugel schieben, dann wischen` : `${this.names[d.turn]} wirft${zweiter ? ' noch einmal' : ''}, schau zu`);
   }
-  start(d) { this.anim = { w: newRoll(d, this.st), acc: 0, d: null, hold: 0.5, f: 0 }; this.at = null; fx('roll'); fx('clack', 0.3); }
+  on(d) {
+    if (d.k === 'schieb') { if (d.p !== this.seat && d.p === this.turn) this.ziel = d.x; return; }
+    if (d.k === 'out') { this.p[d.p].out = this.p[d.p].done = true; }
+    if (d.k === 'roll' && d.p === this.seat && this.anim && !this.anim.d) { const q = this.anim.wurf; if (!d.auto && q.x === d.d.x && q.a === d.d.a && q.v === d.d.v) { this.anim.d = d; return; } this.anim = null; } // eigener Wurf bestätigt, sonst gilt der vom Server
+    this.queue.push(d); if (!this.anim) this.next();
+  }
+  next() {
+    const d = this.queue.shift(); if (!d) return;
+    if (d.k !== 'roll') { this.zug(d); this.next(); return; }
+    this.setTimer(0); this.wer = d.p; this.st = d.d.before;
+    if (this.queue.some((q) => q.k === 'roll')) { this.p[d.p] = d.s; this.show(); this.st = d.s.standing; this.zug(d); this.next(); return; } // war das Handy kurz weg, nur den letzten Wurf zeigen
+    this.x = d.d.x; this.start(d.d); this.anim.d = d; if (d.auto && d.p === this.seat) this.status('Zeit um, die Kugel rollt von allein');
+  }
+  start(d) { this.status(''); this.anim = { w: newRoll(d, this.st), wurf: d, acc: 0, d: null, hold: 0.5, f: 0 }; this.ziel = null; this.at = null; this.setTimer(0); fx('roll'); fx('clack', 0.3); }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
+    if (!an && this.ziel != null) this.x += (this.ziel - this.x) * Math.min(1, dt * 10); // Kugel des Mitspielers gleitet mit
     if (an) {
       an.acc += dt * 240;
       while (an.acc >= 1 && !an.w.over) { an.acc--; stepRoll(an.w); if (an.w.hit > 160) { const [x, y] = P(an.w.ball.x, Math.max(-40, an.w.ball.y)); this.sp.add(x, y - 14, 5, ['#fff', '#ffd977'], 120, { life: 0.4, r: 2 }); this.shake = 0.15; } if (an.w.hit > 220) fx('crash', an.w.hit / 800); else if (an.w.hit > 14) fx('pin', an.w.hit / 220); for (const p of an.w.pins) { if (p.kipp === 1) fx('pin', 0.7); if (p.wob === 1) { p.wob = 0.99; p.wt = 0; if (p.up) fx('pin', 0.3); } if (p.fly > 0 && !p.ht) p.ht = 0.001; } if (an.w.gutter && !an.gut) { an.gut = true; fx('wall', 0.9); } }
       if (!an.w.over && !an.w.gutter && an.w.ball.y > -60) rolling(0.35 + 0.65 * (FOUL - an.w.ball.y) / FOUL, 210); else if (an.w.gutter && !an.w.over) rolling(0.8, 130);
       if (an.w.over && !an.f) { an.f = 0.001; if (an.w.pins.some((p) => !p.gone && !p.up)) an.hold = 1.15; } if (an.f) an.f += dt;
       if (an.f > 0.2 && an.d && !an.sagt) { // Ergebnis sofort zeigen, während hinten aufgeräumt wird
-        const { d } = an, vor = d.d.before.filter(Boolean).length, sp = d.d.down < 10 && vor < 10 && vor === d.d.down; an.sagt = true; this.p[this.seat] = d.s; this.show();
-        this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : d.d.down === 10 ? 'Strike!' : sp ? 'Spare!' : `${d.d.down} ${d.d.down === 1 ? 'Pin' : 'Pins'}`);
+        const { d } = an, vor = d.d.before.filter(Boolean).length, sp = d.d.down < 10 && vor < 10 && vor === d.d.down; an.sagt = true; this.p[d.p] = d.s; this.show();
+        this.status((d.p === this.seat ? '' : this.names[d.p] + ': ') + (d.s.done ? `Fertig mit ${d.s.total} Punkten` : d.d.down === 10 ? 'Strike!' : sp ? 'Spare!' : `${d.d.down} ${d.d.down === 1 ? 'Pin' : 'Pins'}`));
         if (d.d.down === 10 || sp) { fx('goal'); this.big = { t: 0, s: sp ? 'SPARE!' : 'STRIKE!' }; this.sp.add(...P(100, 80).slice(0, 2), 70, ['#f5b82e', '#fff', '#e76ba2', '#5aa5ee'], 260, { life: 1.2, r: 4, up: 90 }); }
       }
-      if (an.w.over && (an.hold -= dt) <= 0 && an.sagt) { this.st = an.d.s.standing; this.neu = an.f > 0.9 ? 0 : 1; this.anim = null; }
+      if (an.w.over && (an.hold -= dt) <= 0 && an.sagt) { this.st = an.d.s.standing; this.neu = an.f > 0.9 ? 0 : 1; this.anim = null; this.x = 100; this.lx = undefined; this.zug(an.d); this.next(); }
     }
     this.shake = Math.max(0, (this.shake || 0) - dt); c.save(); if (this.shake) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
     const nah = an && !an.w.gutter && !this.sw.on ? sanft((430 - an.w.ball.y) / 330) * (1 - sanft((an.f - 0.75) / 0.4)) : 0; this.zoom = this.sw.on ? 0 : (this.zoom || 0) + (nah - (this.zoom || 0)) * Math.min(1, dt * 9);
@@ -69,17 +85,18 @@ export default class {
       w.pins.forEach((p) => { if (p.gone) return; const y = p.y + (p.up ? 0 : p.vy * f), yy = balken !== null && !p.up ? Math.min(y, balken - 6) : y; if (p.up || yy > -62) items.push({ y: yy, d: () => this.pin(c, p, p.up, p.x + (p.up ? 0 : p.vx * f), yy, p.up ? hoch : 0) }); });
       if (balken !== null && balken > -68 && an.f > 0.12) items.push({ y: balken, d: () => this.raeumer(c, balken, 1 - sanft((an.f - 0.12) / 0.16)) }); // der Räumer fegt die gefallenen Pins weg, die stehenden werden angehoben
       const bx = w.ball.x + w.ball.vx * f, by = w.ball.y + w.ball.vy * f, q = this.at || [bx, by]; this.ro.roll(bx - q[0], by - q[1], BR); this.ro2.roll(bx - q[0], by - q[1], BR); this.at = [bx, by]; for (const p of w.pins) { if (p.wt !== undefined) p.wt += dt; if (p.ht) p.ht += dt; } items.push({ y: by, d: () => this.ball(c, bx, by) }); }
-    else { this.neu = Math.min(1, (this.neu ?? 1) + dt / 0.4); const ab = 140 * (1 - sanft(this.neu)); newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true, p.x, p.y, ab) }); }); if (!this.p[this.seat].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL) }); this.lx ??= this.x; this.ro.roll(this.x - this.lx, 0, BR); this.ro2.roll(this.x - this.lx, 0, BR); this.lx = this.x; }
+    else { this.neu = Math.min(1, (this.neu ?? 1) + dt / 0.4); const ab = 140 * (1 - sanft(this.neu)); newRoll({ x: 0, a: 0, v: 0, s: 0 }, this.st).pins.forEach((p) => { if (!p.gone) items.push({ y: p.y, d: () => this.pin(c, p, true, p.x, p.y, ab) }); }); if (this.turn >= 0 && !this.p[this.wer].done) items.push({ y: FOUL, d: () => this.ball(c, this.x, FOUL) }); this.lx ??= this.x; this.ro.roll(this.x - this.lx, 0, BR); this.ro2.roll(this.x - this.lx, 0, BR); this.lx = this.x; }
     items.sort((a, b) => a.y - b.y).forEach((i) => i.d());
     this.stage.layer('blende' + OBEN, (q) => this.front(q), 1);
-    if (!an && !this.wait && !this.p[this.seat].done) { // Pfeile laden zum Wischen ein
+    if (this.dran()) { // Pfeile laden zum Wischen ein
       if (!this.sw.on) for (let q = 0; q < 3; q++) { const [x, y] = P(this.x, FOUL - 60 - q * 34); c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; c.beginPath(); c.moveTo(x - 11, y + 6); c.lineTo(x, y - 5); c.lineTo(x + 11, y + 6); c.stroke(); } c.globalAlpha = 1; }
     const am = this.sw.aim(); // Die Linie, die die Kugel nimmt, schon beim Wischen zeigen
     if (am) this.linie(c, wurf(Math.round(this.x), this.sw.pts, am.speed));
-    this.sw.meter(c, W - 20, H - 250, 150);
+    if (this.wer === this.seat) this.sw.meter(c, W - 20, H - 250, 150);
     this.sp.draw(c, dt);
     if (this.big) { this.big.t += dt; shout(c, this.big.s, CX, OBEN + 190, this.big.t, 1.5, 'blau', 66); }
     c.restore();
+    if (this.ruf) { this.ruf.t += dt; shout(c, this.ruf.s, CX, OBEN + 230, this.ruf.t, 1.3, 'blau', 46, Math.min(330, W - 30)); }
     this.card(c);
   }
   linie(c, d) {
@@ -157,7 +174,7 @@ export default class {
   }
   card(c) { // Anschreibekarten: gelber Kopf, blau = läuft gerade
     c.save(); c.translate(CX - 180, OBEN);
-    const { frames } = scoreCard(this.p[this.seat].rolls, this.frames), n = this.frames, w = Math.min(46, 348 / n), x0 = 180 - w * n / 2, cur = frames.findIndex((f) => !f.complete), T = (s, x, y, z, m, col = '#151217') => { c.fillStyle = col; c.font = `800 ${z}px Bricolage, sans-serif`; c.fillText(s, x, y, m); };
+    const { frames } = scoreCard(this.p[this.wer].rolls, this.frames), n = this.frames, w = Math.min(46, 348 / n), x0 = 180 - w * n / 2, cur = frames.findIndex((f) => !f.complete), T = (s, x, y, z, m, col = '#151217') => { c.fillStyle = col; c.font = `800 ${z}px Bricolage, sans-serif`; c.fillText(s, x, y, m); };
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (let i = 0; i < n; i++) {
       const f = frames[i] || { rolls: [] }, x = x0 + i * w + 1.5, W = w - 3, last = i === n - 1; let rack = 10;
@@ -168,5 +185,5 @@ export default class {
     }
     c.restore();
   }
-  destroy() { clearTimeout(this.wt); this.stage.destroy(); }
+  destroy() { clearTimeout(this.wt); clearTimeout(this.zt); this.stage.destroy(); }
 }

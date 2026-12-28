@@ -145,7 +145,7 @@ export function openSocket() {
     t.state = 'play'; t.round++; t.mid = `${t.id}-${t.round}`; t.uids = t.seats.map((s) => s.uid); t.kicks = {}; t.ev = []; t.lastEnd = null;
     t.seats.forEach((s) => { s.ready = false; s.gone = false; s.grace = GRACE; s.off = 0; });
     t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), picks: t.seats.map((s) => s.form), bots: t.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
-      emit: (d) => (d.k === 'f' ? frame(t, d) : tell(null, { t: 'g', d })), finish: (r) => finish(t, r) });
+      emit: (d, volatile) => (d.k === 'f' ? frame(t, d) : tell(null, { t: 'g', d }, volatile)), finish: (r) => finish(t, r) });
     t.ch?.presence({ mid: t.mid, f: null, ev: null }).catch(() => {});
     pushRoom();
     for (const s of t.seats) if (!s.bot) sendGame(s.uid);

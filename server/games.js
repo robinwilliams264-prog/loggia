@@ -226,28 +226,33 @@ export class Kicker {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botTimer); clearTimeout(this.endTimer); }
 }
 
-// Bowling und Kugelrampe: alle spielen gleichzeitig auf der eigenen Bahn, die höchste Punktzahl gewinnt.
+// Bowling und Kugelrampe: reihum wie im echten Leben. Einer spielt seinen Zug zu Ende, die anderen sehen jeden Wurf live. Die höchste Punktzahl gewinnt.
 class Lanes {
   static min = 2; static max = 4; static solo = true;
   constructor(o) {
     Object.assign(this, o);
-    this.p = Array.from({ length: this.n }, () => ({ ...this.fresh(), total: 0, done: false, out: false, busy: 0 }));
-    this.ends = Date.now() + this.secs() * 1000;
-    this.timer = setTimeout(() => { this.p.forEach((x) => { x.done = true; }); this.emit({ k: 'time' }); this.check(); }, this.secs() * 1000 + 300);
+    this.p = Array.from({ length: this.n }, () => ({ ...this.fresh(), total: 0, done: false, out: false }));
+    this.turn = this.first % this.n; this.busy = 0; this.arm(this.n > 1 ? 2000 : 0); // Platz für die Begrüßung
+  }
+  // Wartezeit für den Wurf, der gerade noch zu sehen ist, dann läuft die Uhr
+  arm(ms) {
+    clearTimeout(this.timer); this.busy = Date.now() + ms; const secs = this.n > 1 ? 25 : 180;
+    this.deadline = this.n > 1 ? this.busy + secs * 1000 : 0; this.timer = setTimeout(() => this.werfen(this.turn, this.zufall(), true), ms + secs * 1000 + 500); // Zeit um: Die Kugel rollt von allein los
   }
   input(i, d) {
-    const x = this.p[i];
-    if (d.k !== 'roll' || this.over || !x || x.done || Date.now() < x.busy - 250 || !this.valid(d)) return;
-    const { roll, ms } = this.roll(x, d);
-    x.busy = Date.now() + ms;
-    this.emit({ k: 'roll', p: i, d: roll, s: this.one(x) });
-    this.check();
+    if (this.over || this.paused || i !== this.turn) return;
+    if (d.k === 'schieb' && this.n > 1 && Number.isInteger(d.x) && d.x >= 0 && d.x <= 200) { this.emit({ k: 'schieb', p: i, x: d.x }, true); return; }
+    if (d.k === 'roll' && Date.now() >= this.busy - 250 && this.valid(d)) this.werfen(i, d);
   }
-  check() {
-    if (this.over || this.fin || !this.p.every((x) => x.done)) return;
-    clearTimeout(this.timer);
-    this.fin = setTimeout(() => this.end('meiste Punkte'), Math.max(0, ...this.p.map((x) => x.busy - Date.now())) + 1500);
+  werfen(i, d, auto = false) {
+    if (this.over || this.paused || i !== this.turn) return;
+    const x = this.p[i], { roll, ms, zug } = this.roll(x, d);
+    if (x.done || zug) this.turn = this.wer(i);
+    if (this.turn < 0) this.schluss(ms); else this.arm(ms);
+    this.emit({ k: 'roll', p: i, d: roll, s: this.one(x), auto, turn: this.turn, deadline: this.deadline });
   }
+  wer(i) { for (let k = 1; k <= this.n; k++) { const q = (i + k) % this.n; if (!this.p[q].done && !this.p[q].out) return q; } return -1; }
+  schluss(ms) { clearTimeout(this.timer); this.deadline = 0; this.fin = setTimeout(() => this.end('meiste Punkte'), ms + 1500); }
   end(reason) {
     if (this.over) return;
     this.stop();
@@ -255,28 +260,31 @@ class Lanes {
     this.finish({ winners: live.filter((i) => live.length === 1 || this.p[i].total === best), scores: this.p.map((x) => x.total), reason });
   }
   forfeit(i) {
+    if (this.over) return;
     this.p[i].out = this.p[i].done = true;
     if (this.p.filter((x) => !x.out).length <= 1) { this.end('aufgegeben'); return; }
-    this.emit({ k: 'out', p: i });
-    this.check();
+    if (i === this.turn) { this.paused = false; this.turn = this.wer(i); if (this.turn < 0) this.schluss(0); else this.arm(600); }
+    this.emit({ k: 'out', p: i, turn: this.turn, deadline: this.deadline });
   }
-  snap() { return { ends: this.ends, p: this.p.map((x) => this.one(x)) }; }
+  pause() { if (this.over || this.turn < 0) return; this.left = Math.max(4000, this.deadline - Date.now()); clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
+  resume() { if (this.over || !this.paused) return; this.paused = false; this.arm(0); if (this.n > 1) { clearTimeout(this.timer); this.deadline = Date.now() + this.left; this.timer = setTimeout(() => this.werfen(this.turn, this.zufall(), true), this.left + 500); } this.emit({ k: 'zug', turn: this.turn, deadline: this.deadline }); }
+  snap() { return { turn: this.turn, deadline: this.deadline, p: this.p.map((x) => this.one(x)) }; }
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.fin); }
 }
 export class Bowling extends Lanes {
   static modes = B.BOWL_MODES;
   get frames() { return B.BOWL_MODES[this.mode].frames; }
-  secs() { return this.frames * 40; }
+  zufall() { return { x: 100, a: Math.round((Math.random() - 0.5) * 90), v: 520, s: 0 }; }
   fresh() { return { rolls: [], standing: Array(10).fill(true) }; }
   valid(d) { return B.validRoll(d); }
   roll(x, { x: px, a, v, s, q }) {
     const d = { x: px, a, v, s, ...(q && { q }) }, before = x.standing, r = B.runRoll(d, before);
     const count = (st) => st.filter(Boolean).length, down = count(before) - count(r.standing);
-    x.rolls.push(down);
+    const voll = () => B.scoreCard(x.rolls, this.frames).frames.filter((f) => f.complete).length, alt = voll(); x.rolls.push(down);
     x.standing = B.needsRack(x.rolls, this.frames) ? Array(10).fill(true) : r.standing;
     const c = B.scoreCard(x.rolls, this.frames);
     x.total = c.total; x.done = c.done;
-    return { roll: { ...d, before, down, n: r.n }, ms: (r.n / 240) * 1000 + 700 };
+    return { roll: { ...d, before, down, n: r.n }, ms: (r.n / 240) * 1000 + 1300, zug: voll() > alt }; // Frame fertig: der Nächste ist dran
   }
   one({ rolls, standing, total, done, out }) { return { rolls, standing, total, done, out }; }
 }
@@ -284,14 +292,14 @@ export class Rampe extends Lanes {
   static modes = R.RAMPE_MODES;
   seed = Math.floor(Math.random() * 1000);
   get balls() { return R.RAMPE_MODES[this.mode].balls; }
-  secs() { return this.balls * 12; }
+  zufall() { return { a: Math.round((Math.random() - 0.5) * 700), p: 250 + Math.floor(Math.random() * 400) }; }
   fresh() { return { pts: [], mi: [0, 0] }; }
   valid(d) { return R.validThrow(d); }
   roll(x, { a, p }) {
     const bon = R.RAMPE_MODES[this.mode].multi ? R.bonuses(this.seed, x.mi, x.pts.length) : [], l = R.land({ a, p }, bon);
     if (l.slot >= 0) x.mi[l.slot]++;
     x.pts.push(l.pts); x.total += l.pts; x.done = x.pts.length >= this.balls;
-    return { roll: { a, p, bon, pts: l.pts }, ms: R.throwMs(l) };
+    return { roll: { a, p, bon, pts: l.pts }, ms: R.throwMs(l), zug: x.pts.length % R.ZUG === 0 };
   }
   one({ pts, total, done, out, mi }) { return { pts, total, done, out, mi }; }
   snap() { return { ...super.snap(), seed: this.seed }; }

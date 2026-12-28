@@ -1,4 +1,4 @@
-import { CUPS, RAMPE_MODES, land, FLY_MS, PATH_MS, STEP_MS, bonuses, ROUND } from '../shared/rampe.js';
+import { ZUG, CUPS, RAMPE_MODES, land, FLY_MS, PATH_MS, STEP_MS, bonuses, ROUND } from '../shared/rampe.js';
 import { sternRoller, starBall, star, shout, rolling, Stage, h, fx, swipe, flick, rr, lin, grain, tint, Sparks } from '../ui.js';
 const B = (x, y) => [180 + x * 1.45, 366 - y * 1.2]; // Brett auf Bildschirm
 // Ganzer Bildschirm: Der Automat rutscht unter die Kopfzeile, die Holzbahn reicht bis ganz nach unten (E = Zugabe an Länge)
@@ -6,33 +6,47 @@ let W = 360, H = 660, OX = 0, OY = 40, E = 0, YS = 520;
 export default class {
   constructor(x, snap) {
     Object.assign(this, x);
-    this.n = RAMPE_MODES[x.mode].balls; this.multi = RAMPE_MODES[x.mode].multi; this.stage = new Stage(x.box, W, H, (w, hh) => { H = Math.max(650, 360 * hh / w); W = H * w / hh; OX = (W - 360) / 2; OY = Math.max(50, Math.min(112, (H - 580) * 0.6)); E = H - OY - 580; YS = H - OY - 92; return [W, H]; }); this.p = snap.p; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null; this.ro = sternRoller();
-    this.sw = swipe(this.stage, { can: () => !this.anim && !this.wait && !this.p[this.seat].done, weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
+    this.n = RAMPE_MODES[x.mode].balls; this.multi = RAMPE_MODES[x.mode].multi; this.stage = new Stage(x.box, W, H, (w, hh) => { H = Math.max(650, 360 * hh / w); W = H * w / hh; OX = (W - 360) / 2; OY = Math.max(50, Math.min(112, (H - 580) * 0.6)); E = H - OY - 580; YS = H - OY - 92; return [W, H]; }); this.p = snap.p; this.turn = snap.turn; this.wer = Math.max(0, snap.turn); this.queue = []; this.seed = snap.seed; this.t = 0; this.sp = new Sparks(); this.pop = null; this.ro = sternRoller();
+    this.sw = swipe(this.stage, { can: () => this.dran(), weak: () => this.status('Zu zaghaft: wisch schwungvoll nach vorn'), go: ({ slope, speed }) => {
       const p = Math.round(1000 * flick(speed)), y = -10 + p * 0.3, x = slope * (YS - B(0, y)[1]) / 1.45; // landet genau in Wischrichtung
       const d = { a: Math.round(Math.max(-1, Math.min(1, x / (60 + y * 0.5))) * 1000), p }, me = this.p[this.seat], bon = this.boni(me);
-      this.send({ k: 'roll', ...d }); this.anim = { t: 0, l: land(d, bon), bon, d: null }; fx('roll'); this.at = null; // sofort losrollen
-      clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) this.anim = null; }, 5000); } });
-    this.setTimer(snap.ends); this.show(); this.status('Nach vorn wischen, nicht zu fest!');
+      this.send({ k: 'roll', ...d }); this.anim = { t: 0, l: land(d, bon), bon, d: null, wurf: d }; this.setTimer(0); this.status(''); fx('roll'); this.at = null; // sofort losrollen
+      clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.anim && !this.anim.d) { this.anim = null; this.next(); } }, 5000); } });
+    this.show(); this.zug(snap, true);
   }
-  show() { this.setScores(this.p.map((q) => q.total)); const n = this.p[this.seat].pts.length, r = this.n / ROUND; this.setMid(h('small', {}, 'RUNDE'), `${Math.min(r, Math.floor(n / ROUND) + 1)}/${r}`); }
+  show() { this.setScores(this.p.map((q) => q.total)); const n = this.p[this.wer].pts.length, r = this.n / ROUND; this.setMid(h('small', {}, 'RUNDE'), `${Math.min(r, Math.floor(n / ROUND) + 1)}/${r}`); }
+  dran() { return this.turn === this.seat && !this.anim && !this.queue.length && !this.p[this.seat].done; }
+  zug(d, start) { // Wer ist dran? Alle schauen auf seinen Automaten
+    const neu = this.turn !== d.turn || start; this.turn = d.turn; this.setTurn(d.turn); this.setTimer(d.deadline);
+    if (d.turn < 0) return; const allein = this.names.length < 2, me = d.turn === this.seat, n = this.p[d.turn].pts.length, rest = Math.min(this.n - n, ZUG - n % ZUG);
+    if (neu) { this.wer = d.turn; this.at = null; this.show(); if (!allein && !start) { this.ruf = { t: 0, s: me ? 'DU BIST DRAN!' : `${this.names[d.turn]} ist dran` }; if (me) fx('goal', 0.4); } }
+    const k = `noch ${rest} ${rest === 1 ? 'Kugel' : 'Kugeln'}`; this.status(allein ? (n ? `Kugel ${n + 1} von ${this.n}` : 'Nach vorn wischen, nicht zu fest!') : me ? `Du bist dran, ${k}: nach vorn wischen` : `${this.names[d.turn]} wirft, ${k}`);
+  }
   on(d) {
-    if (d.k === 'out') { this.p[d.p].out = true; return; }
-    if (d.k !== 'roll') return;
-    if (d.p !== this.seat) { this.p[d.p] = d.s; this.show(); if (d.d.pts >= 50) this.note(`${this.names[d.p]}: ${d.d.pts} Punkte!`); return; }
-    if (this.anim) this.anim.d = d; else this.anim = { t: 0, l: land(d.d, d.d.bon), bon: d.d.bon, d };
+    if (d.k === 'schieb') return;
+    if (d.k === 'out') this.p[d.p].out = this.p[d.p].done = true;
+    if (d.k === 'roll' && d.p === this.seat && this.anim && !this.anim.d) { const q = this.anim.wurf; if (!d.auto && q.a === d.d.a && q.p === d.d.p) { this.anim.d = d; return; } this.anim = null; } // eigener Wurf bestätigt, sonst gilt der vom Server
+    this.queue.push(d); if (!this.anim) this.next();
+  }
+  next() {
+    const d = this.queue.shift(); if (!d) return;
+    if (d.k !== 'roll') { this.zug(d); this.next(); return; }
+    this.setTimer(0); this.wer = d.p;
+    if (this.queue.some((q) => q.k === 'roll')) { this.p[d.p] = d.s; this.show(); this.zug(d); this.next(); return; } // war das Handy kurz weg, nur den letzten Wurf zeigen
+    this.anim = { t: 0, l: land(d.d, d.d.bon), bon: d.d.bon, d }; this.at = null; fx('roll'); this.status(d.auto && d.p === this.seat ? 'Zeit um, die Kugel rollt von allein' : '');
   }
   boni(p) { return this.multi ? bonuses(this.seed, p.mi, p.pts.length) : []; }
   frame(dt) {
     const c = this.stage.begin(), an = this.anim; this.t += dt;
     this.stage.layer('rampe', (q) => { q.translate(OX, OY); this.board(q); }); c.save(); c.translate(OX, OY);
-    const now = this.p[this.seat], bon = an ? an.bon : now.pts.length < this.n ? this.boni(now) : [];
+    const now = this.p[this.wer], bon = an ? an.bon : now.pts.length < this.n ? this.boni(now) : [];
     for (const { cup, f } of bon) { // blaues ×2 über der Tasche, Sterne funkeln darüber
       const q = CUPS[cup], [x, y] = B(q.x, q.y), z = 1 + 0.1 * Math.sin(this.t * 6);
       for (let k = 0; k < 4; k++) { const w = this.t * 1.3 + k * 1.57; c.fillStyle = k % 2 ? '#ffd21f' : '#ffb01f'; star(c, x + Math.cos(w) * (q.r * 1.45 + 9), y - 9 + Math.sin(w) * q.r * 0.95, 4 + 1.6 * Math.sin(this.t * 7 + k * 2), w); c.fill(); }
       c.save(); c.translate(x, y + 1); c.scale(z, z); c.font = '800 21px Bricolage, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 6; c.strokeStyle = '#fff'; c.strokeText('×' + f, 0, 0); c.fillStyle = f === 3 ? '#e2392f' : '#1a87ec'; c.fillText('×' + f, 0, 0); c.restore();
     }
     const ball = (x, y, r, sh) => { if (this.at) this.ro.roll(x - this.at[0], y - this.at[1], r); this.at = [x, y]; c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(x, y + sh, r, r * 0.6, 0, 0, 7); c.fill(); starBall(c, x, y, r, 'sRot', this.ro); };
-    const me = this.p[this.seat], done = me.pts.length + (an ? 1 : 0);
+    const me = this.p[this.wer], done = me.pts.length + (an ? 1 : 0);
     if (an) {
       an.t += dt * 1000;
       const { l } = an, A = 430, T = an.t - FLY_MS, [lx, ly] = B(l.x, Math.max(-8, l.y)), midx = 180 + (lx - 180) * 0.35;
@@ -55,20 +69,21 @@ export default class {
           if (an.d && !an.got) { // jetzt zählt es
             const { d } = an; an.got = true; an.fin = an.t + 410;
             this.sp.add(x, y, d.d.pts >= 50 ? 40 : 8, l.f > 1 ? ['#ffd23f', '#fff'] : ['#fff', '#f5b82e', '#e76ba2'], d.d.pts >= 50 ? 200 : 90, { up: 60 }); if (d.d.pts >= 50) fx('goal');
-            this.pop = { t: 0, x, y: Math.max(90, y), s: d.d.pts }; this.p[this.seat] = d.s; this.show(); this.status(d.s.done ? `Fertig mit ${d.s.total} Punkten` : `${l.wall && d.d.pts <= 10 ? 'Zu fest, abgeprallt! ' : ''}Kugel ${d.s.pts.length + 1} von ${this.n}`);
+            this.pop = { t: 0, x, y: Math.max(90, y), s: d.d.pts }; this.p[d.p] = d.s; this.show(); this.status((d.p === this.seat ? '' : this.names[d.p] + ': ') + (l.wall && d.d.pts <= 10 ? 'Zu fest, abgeprallt!' : `${d.d.pts} Punkte`));
           }
         }
       }
-      if (an.got && an.t >= an.fin) this.anim = null;
-    } else if (!me.done) ball(180, YS, 18, 7);
-    if (!an && !this.wait && !me.done && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = YS - 42 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
+      if (an.got && an.t >= an.fin) { this.anim = null; this.at = null; this.zug(an.d); this.next(); }
+    } else if (!me.done && this.turn >= 0) ball(180, YS, 18, 7);
+    if (this.dran() && !this.sw.on) { for (let q = 0; q < 3; q++) { c.globalAlpha = 0.25 + 0.55 * Math.max(0, Math.sin(this.t * 4 - q)); c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = c.lineJoin = 'round'; const y = YS - 42 - q * 24; c.beginPath(); c.moveTo(168, y + 6); c.lineTo(180, y - 6); c.lineTo(192, y + 6); c.stroke(); } c.globalAlpha = 1; }
     if (an && !an.lip && an.t > 430) { an.lip = true; fx('clack', 0.4); } // Kante der Schanze
-    this.sw.meter(c, 338, YS - 120, 140);
-    const shown = this.anim && !this.anim.got ? done - 1 : this.p[this.seat].pts.length;
+    if (this.wer === this.seat) this.sw.meter(c, 338, YS - 120, 140);
+    const shown = this.anim && !this.anim.got ? done - 1 : me.pts.length;
     const rnd = Math.min(Math.ceil(this.n / ROUND) - 1, Math.floor(Math.min(shown, this.n - 1) / ROUND)), left = ROUND - (shown - rnd * ROUND);
     for (let i = 0; i < left; i++) { const y = 66 + i * 28; c.fillStyle = '#e8202c'; c.beginPath(); c.arc(17, y, 11, 0, 7); c.fill(); c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2; c.beginPath(); c.arc(17, y, 10, 0.3, 2.8); c.stroke(); star(c, 17, y + 0.5, 6); c.fillStyle = '#ffe11f'; c.fill(); }
     this.sp.draw(c, dt);
     if (this.pop) { this.pop.t += dt; shout(c, '+' + this.pop.s, this.pop.x, this.pop.y - 20 - this.pop.t * 40, this.pop.t, 1, this.pop.s >= 50 ? 'feuer' : 'blau', this.pop.s >= 50 ? 56 : 42); }
+    if (this.ruf) { this.ruf.t += dt; shout(c, this.ruf.s, 180, 330, this.ruf.t, 1.3, 'blau', 46, 320); }
     c.restore(); this.sw.draw(c);
   }
   // Automat: Holzbahn, gelb-braune Zackenschienen, silberne Bügel, cremefarbene Ringe
