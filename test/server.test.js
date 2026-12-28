@@ -142,7 +142,7 @@ test('Minigolf zu dritt mit Aussteiger, Blechschaden löst gemeinsam auf', async
   const { app, port } = await boot();
   try {
     const [a, b, c] = [await join(port, 'Ada'), await join(port, 'Ben'), await join(port, 'Cem')];
-    const r = (await a.ask({ t: 'open', game: 'golf', mode: '3-leicht', stake: 200 }, (m) => m.t === 'room' && m.room)).room;
+    const r = (await a.ask({ t: 'open', game: 'golf', mode: '3', stake: 200 }, (m) => m.t === 'room' && m.room)).room;
     for (const x of [b, c]) await x.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room);
     for (const x of [a, b, c]) await a.ask({ t: 'ping' }, 'pong'), x.send({ t: 'ready', on: true });
     while (!a.last('room').room.seats.every((s) => s.ready)) await a.ask({ t: 'ping' }, 'pong');

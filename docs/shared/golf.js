@@ -1,164 +1,96 @@
 // Minigolf-Physik. Läuft auf Server (entscheidet) und Client (Animation) identisch:
 // fester Zeitschritt und nur + - * / sqrt, damit alle Geräte dieselbe Bahn rechnen.
-export const GW = 360, GH = 600, BALL = 7, HOLE = 12;
+export const GW = 360, GH = 650, BALL = 7, HOLE = 12;
 export const TICKS_PER_MS = 0.155, DT = 1 / 240;
-export const VMAX = 640, MAX_STROKES = 16; // höchstens; jede Bahn hat ihre eigene Grenze l.max
+export const VMAX = 640, MAX_STROKES = 8; // danach ist für diese Bahn Schluss
 const FRICTION = 135, SAND = 1700, DRAG = 0.45, MAX_TICKS = 10 * 240, CARRY = 125; // CARRY: Tempo der Pfeilfelder
 
-export const GOLF_GROUPS = [{ label: 'Löcher', opts: { 3: '3 Löcher', 5: '5 Löcher' } }, { label: 'Schwierigkeit', opts: { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' } }];
 export const GOLF_MODES = {};
-for (const n of [3, 5]) for (const [d, t] of [['leicht', 'Lange Ziellinie, freundliche Bahnen, eine davon richtig lang.'], ['mittel', 'Kürzere Ziellinie, mehr Hindernisse, das Loch verzeiht weniger. Lange Bahnen brauchen oft 6 Schläge.'], ['schwer', 'Fast keine Ziellinie, fiese und sehr lange Bahnen mit 6 bis 8 Schlägen. Nur mit genau der richtigen Kraft fällt der Ball.']]) GOLF_MODES[`${n}-${d}`] = { holes: n, diff: d, label: `${n} Löcher, ${d}`, info: t };
+for (const n of [3, 5]) GOLF_MODES[n] = { holes: n, label: `${n} Löcher`, info: 'Zufällige Bahnen, mal leicht, mal knifflig' };
 export const TURN_SECS = 25;
 
 // Loch: Über der Öffnung fällt der Ball (GRAV). Erst wenn er so tief ist wie sein Halbmesser, ist er drin.
-// Zu schnell heißt: Er ist drüben, bevor er tief genug gefallen ist. Auf Schwer fällt er langsamer, man muss also feiner dosieren.
+// Zu schnell heißt: Er ist drüben, bevor er tief genug gefallen ist.
 export const DEEP = BALL;
-const GRAV = { leicht: 1050, mittel: 820, schwer: 620 }, TILT = 320, LIP = 1.2;
+const GRAV = 900, TILT = 320, LIP = 1.2;
 
 const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-// Lange Bahn: Weg als Punktliste, daraus wird ein Korridor mit halber Breite q. Nur + - * / und Wurzel, damit alle Geräte dieselben Banden haben.
-export function lane(path, q) {
-  const n = path.length, dir = path.slice(1).map(([x, y], i) => { const a = x - path[i][0], b = y - path[i][1], l = Math.sqrt(a * a + b * b); return [a / l, b / l]; }), left = [], right = [];
-  path.forEach(([x, y], i) => {
-    const a = dir[i - 1] || dir[i], b = dir[i] || a, e = !i ? -q : i === n - 1 ? q : 0, k = q / (1 + a[0] * b[0] + a[1] * b[1]), mx = (a[1] + b[1]) * k, my = -(a[0] + b[0]) * k;
-    left.push([x + mx + a[0] * e, y + my + a[1] * e]); right.push([x - mx + a[0] * e, y - my + a[1] * e]);
-  });
-  return [...left, ...right.reverse()];
+// Bogen aus Vierteln q0…q1 im Uhrzeigersinn: 0 rechts, 1 unten, 2 links, 3 oben. Ohne Winkelfunktionen, damit alle Geräte dieselben Banden haben.
+export function bogen(cx, cy, rx, ry, q0, q1, m = 8) {
+  const out = [];
+  for (let q = q0; q < q1; q++) for (let k = 0; k <= m; k++) {
+    if (k === m && q < q1 - 1) continue;
+    const t = k / m, n = 1 + t * t, c = (1 - t * t) / n, s = 2 * t / n, [x, y] = [[c, s], [-s, c], [-c, -s], [s, -c]][q % 4];
+    out.push([cx + rx * x, cy + ry * y]);
+  }
+  return out;
 }
+const kreis = (cx, cy, rx, ry = rx) => bogen(cx, cy, rx, ry, 0, 4).slice(0, -1), zurueck = (a) => [...a].reverse();
+const achteck = (x, y, w, h, e) => [[x + e, y], [x + w - e, y], [x + w, y + e], [x + w, y + h - e], [x + w - e, y + h], [x + e, y + h], [x, y + h - e], [x, y + e]];
 // Ecken abrunden: Der Ball gleitet herum, statt hängen zu bleiben
 export function round(poly, r) {
   const out = [], n = poly.length;
   poly.forEach(([x, y], i) => {
     const [ax, ay] = poly[(i + n - 1) % n], [bx, by] = poly[(i + 1) % n], la = Math.sqrt((ax - x) * (ax - x) + (ay - y) * (ay - y)), lb = Math.sqrt((bx - x) * (bx - x) + (by - y) * (by - y)), q = Math.min(r, la * 0.45, lb * 0.45);
+    if (la < 13 || lb < 13) { out.push([x, y]); return; } // Teil eines Bogens
     const px = x + (ax - x) / la * q, py = y + (ay - y) / la * q, qx = x + (bx - x) / lb * q, qy = y + (by - y) / lb * q;
     const m = r > 10 ? 8 : 3; for (let k = 0; k <= m; k++) { const t = k / m, u = 1 - t; out.push([u * u * px + 2 * u * t * x + t * t * qx, u * u * py + 2 * u * t * y + t * t * qy]); }
   });
   return out;
 }
-// blocks: Polygone · sand/water: Kreise {x,y,r} oder Rechtecke {x,y,w,h}
-// ice: glatte Zonen · boosts: Turbofelder {x,y,w,h,ax,ay} · pipes: Rohr von a nach b, Austritt in Richtung (ox,oy)
-// gum: Kaugummi, Ball klebt und der nächste Schlag wird schwächer · jumps: Trampolin, Ball fliegt über Zonen hinweg
-// spinners: Windmühlenflügel {x,y,r,period}, period in Ticks pro Umdrehung
-// magnets: ziehen rollende Bälle an {x,y,r,f}
+// Jede Bahn passt auf einen Bildschirm und hat ihre eigene Form.
+// blocks: Mauern · teiche: ummauertes Wasser, an dem der Ball abprallt · figs: Zwerge, Bäume und Tiere stehen im Weg {k,x,y}
+// frei: keine Bande ringsum, wer über den Rand rollt, landet im Wasser · holes: mehrere Löcher, jedes zählt
+// sand/ice/gum/water: Kreise {x,y,r}, Ovale {…,ry}, Ringe {…,i = innerer Radius} oder Rechtecke {x,y,w,h}
+// boosts: Turbofelder {x,y,w,h,ax,ay} · pipes: Portal von a nach b, Austritt in Richtung (ox,oy)
+// gum: Schlamm, bremst stark und kostet Kraft beim nächsten Schlag · jumps: Trampolin, Ball fliegt über Zonen hinweg
+// spinners: Windmühlenflügel {x,y,r,period}, period in Ticks pro Umdrehung · magnets: ziehen rollende Bälle an {x,y,r,f}
 // slopes: Pfeilfeld mit Richtung und Stärke ax/ay; es trägt den Ball, bis er herunter ist. Endet es an einer Bande, kommt dort von selbst ein Streifen dazu, der ihn aufs Grün zurückbringt · movers: pendelnde Rechtecke
+const zw = (...a) => a.map(([x, y, k = 'zwerg']) => ({ x, y, k })), FIGR = { zwerg: 9, baum: 13, gelb: 12, herbst: 12, kuh: 17, schaf: 14, stein: 11 };
 export const LEVELS = [
-  { name: 'Gehweg', diff: 'leicht', par: 3, tee: [180, 515], hole: [215, 95], outline: rect(90, 40, 180, 520),
-    blocks: [[[180, 270], [212, 302], [180, 334], [148, 302]], rect(90, 400, 100, 14), rect(170, 175, 100, 14)], sand: [{ x: 120, y: 95, r: 26 }] },
-  { name: 'Ums Eck', diff: 'leicht', par: 2, tee: [100, 520], hole: [285, 120],
-    outline: [[30, 565], [30, 130], [110, 50], [330, 50], [330, 190], [170, 190], [170, 565]], bumpers: [{ x: 235, y: 95, r: 15 }], sand: [{ x: 130, y: 330, r: 28 }] },
-  { name: 'Sandkasten', diff: 'leicht', theme: 'strand', par: 2, tee: [180, 515], hole: [180, 100], outline: rect(50, 40, 260, 520),
-    sand: [{ x: 180, y: 300, r: 78 }, { x: 95, y: 130, r: 34 }], bumpers: [{ x: 250, y: 165, r: 16 }], blocks: [rect(130, 150, 70, 14)] },
-  { name: 'Pfütze', diff: 'leicht', theme: 'strand', par: 3, tee: [180, 515], hole: [180, 100], outline: rect(60, 40, 240, 520),
-    water: [{ x: 180, y: 300, r: 62 }, { x: 60, y: 60, w: 54, h: 90 }], movers: [{ x: 66, y: 180, w: 70, h: 14, range: 158, period: 1100 }] },
-  { name: 'Wäscheleine', slopes: [{ x: 50, y: 40, w: 260, h: 110, ax: 70, ay: 0 }], diff: 'mittel', par: 3, tee: [180, 515], hole: [180, 95], outline: rect(50, 40, 260, 520),
-    movers: [{ x: 60, y: 215, w: 100, h: 16, range: 140, period: 760 }, { x: 60, y: 365, w: 100, h: 16, range: 140, period: 1000 }], bumpers: [{ x: 110, y: 290, r: 16 }, { x: 250, y: 290, r: 16 }] },
-  { name: 'Bonbonladen', diff: 'mittel', theme: 'bonbon', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
-    bumpers: [{ x: 180, y: 180, r: 22 }, { x: 105, y: 260, r: 22 }, { x: 255, y: 260, r: 22 }, { x: 180, y: 345, r: 22 }, { x: 95, y: 410, r: 18 }, { x: 265, y: 410, r: 18 }], movers: [{ x: 50, y: 130, w: 70, h: 14, range: 190, period: 850 }] },
-  { name: 'Kellerrampe', diff: 'mittel', par: 3, tee: [180, 520], hole: [180, 95],
-    outline: [[60, 565], [60, 390], [110, 350], [110, 210], [50, 170], [50, 40], [310, 40], [310, 170], [250, 210], [250, 350], [300, 390], [300, 565]],
-    slopes: [{ x: 110, y: 210, w: 140, h: 140, ax: 0, ay: 330 }], movers: [{ x: 60, y: 140, w: 70, h: 14, range: 170, period: 900 }] },
-  { name: 'Durchgang', slopes: [{ x: 40, y: 40, w: 280, h: 120, ax: -75, ay: 0 }], diff: 'mittel', par: 3, tee: [85, 515], hole: [270, 95], outline: rect(40, 40, 280, 525),
-    blocks: [rect(40, 390, 180, 16), rect(140, 230, 180, 16)], sand: [{ x: 280, y: 330, r: 30 }], movers: [{ x: 46, y: 310, w: 60, h: 14, range: 130, period: 850 }] },
-  { name: 'Letzte Runde', slopes: [{ x: 40, y: 40, w: 280, h: 110, ax: 85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 520], hole: [180, 85], outline: rect(40, 40, 280, 525),
-    water: [{ x: 40, y: 300, w: 92, h: 90 }, { x: 228, y: 300, w: 92, h: 90 }],
-    movers: [{ x: 60, y: 232, w: 90, h: 16, range: 150, period: 860 }],
-    bumpers: [{ x: 90, y: 188, r: 18 }, { x: 270, y: 188, r: 18 }] },
-  { name: 'Regenrohr', diff: 'leicht', par: 2, tee: [100, 515], hole: [260, 100], outline: rect(40, 40, 280, 525),
-    blocks: [rect(40, 290, 280, 18)], pipes: [{ a: [265, 350], b: [95, 245], ox: 0, oy: -1 }], movers: [{ x: 150, y: 165, w: 60, h: 14, range: 105, period: 1000 }] },
-  { name: 'Eisfach', diff: 'leicht', theme: 'eis', par: 3, tee: [180, 520], hole: [180, 95], outline: rect(50, 40, 260, 525),
-    ice: [{ x: 50, y: 170, w: 260, h: 260 }], blocks: [rect(120, 285, 120, 18)], bumpers: [{ x: 95, y: 200, r: 16 }, { x: 265, y: 200, r: 16 }], water: [{ x: 50, y: 60, w: 50, h: 70 }, { x: 260, y: 60, w: 50, h: 70 }] },
-  { name: 'Turbogasse', diff: 'mittel', theme: 'nacht', par: 3, tee: [80, 520], hole: [275, 110], outline: [[40, 565], [40, 40], [320, 40], [320, 565], [230, 565], [230, 210], [130, 210], [130, 565]],
-    boosts: [{ x: 45, y: 330, w: 80, h: 70, ax: 0, ay: -900 }], sand: [{ x: 275, y: 330, r: 32 }], bumpers: [{ x: 180, y: 130, r: 20 }], water: [{ x: 232, y: 420, w: 40, h: 60 }] },
-  { name: 'Insel', diff: 'mittel', theme: 'strand', par: 3, tee: [180, 525], hole: [180, 170], outline: rect(40, 40, 280, 525),
-    water: [{ x: 40, y: 230, w: 112, h: 150 }, { x: 208, y: 230, w: 112, h: 150 }, { x: 40, y: 60, w: 50, h: 170 }, { x: 270, y: 60, w: 50, h: 170 }], blocks: [rect(140, 84, 80, 14)], movers: [{ x: 100, y: 215, w: 50, h: 12, range: 110, period: 800 }] },
-  { name: 'Flipper', diff: 'mittel', theme: 'bonbon', par: 3, tee: [285, 525], hole: [120, 100], outline: [[40, 480], [40, 90], [90, 40], [320, 40], [320, 565], [250, 565], [250, 440], [180, 520]],
-    bumpers: [{ x: 110, y: 230, r: 20 }, { x: 190, y: 180, r: 20 }, { x: 175, y: 300, r: 24 }, { x: 95, y: 350, r: 18 }], boosts: [{ x: 255, y: 330, w: 60, h: 60, ax: 0, ay: -700 }], water: [{ x: 262, y: 48, w: 54, h: 90 }] },
-  { name: 'Schleuse', slopes: [{ x: 60, y: 40, w: 240, h: 100, ax: -85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(60, 40, 240, 525),
-    blocks: [rect(60, 290, 80, 18), rect(220, 290, 80, 18)], movers: [{ x: 90, y: 250, w: 80, h: 14, range: 100, period: 620 }, { x: 60, y: 160, w: 70, h: 14, range: 170, period: 900 }] },
-  { name: 'Zwei Rohre', slopes: [{ x: 40, y: 40, w: 280, h: 110, ax: 0, ay: 80 }], diff: 'schwer', par: 3, tee: [180, 520], hole: [85, 95], outline: rect(40, 40, 280, 525),
-    blocks: [rect(40, 380, 280, 16), rect(40, 215, 280, 16)], pipes: [{ a: [95, 430], b: [265, 340], ox: -1, oy: 0 }, { a: [90, 265], b: [265, 175], ox: 0, oy: -1 }], sand: [{ x: 180, y: 300, r: 26 }] },
-  { name: 'Gegenwind', diff: 'schwer', theme: 'eis', par: 4, tee: [180, 525], hole: [180, 85], outline: [[50, 565], [50, 320], [120, 270], [120, 200], [60, 150], [60, 40], [300, 40], [300, 150], [240, 200], [240, 270], [310, 320], [310, 565]],
-    slopes: [{ x: 120, y: 200, w: 120, h: 70, ax: 0, ay: 420 }, { x: 50, y: 360, w: 130, h: 70, ax: 160, ay: 0 }], ice: [{ x: 180, y: 360, w: 130, h: 70 }], bumpers: [{ x: 180, y: 320, r: 15 }] },
-  { name: 'Meisterbahn', diff: 'schwer', par: 4, tee: [85, 525], hole: [275, 90], outline: rect(40, 40, 280, 525),
-    blocks: [rect(150, 330, 16, 235), rect(40, 200, 170, 16)], water: [{ x: 70, y: 260, r: 26 }], boosts: [{ x: 45, y: 400, w: 100, h: 50, ax: 0, ay: -650 }],
-    movers: [{ x: 170, y: 270, w: 60, h: 14, range: 85, period: 700 }], pipes: [{ a: [245, 525], b: [80, 120], ox: 1, oy: 0 }], ice: [{ x: 215, y: 150, w: 100, h: 90 }] },
-  { name: 'Kaugummi', diff: 'leicht', theme: 'bonbon', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(50, 40, 260, 525),
-    gum: [{ x: 180, y: 300, r: 58 }, { x: 92, y: 185, r: 30 }, { x: 268, y: 415, r: 30 }], bumpers: [{ x: 90, y: 400, r: 16 }, { x: 270, y: 190, r: 16 }], movers: [{ x: 60, y: 135, w: 70, h: 14, range: 170, period: 1050 }] },
-  { name: 'Klebriges Eck', diff: 'mittel', theme: 'bonbon', par: 3, tee: [285, 520], hole: [80, 130], outline: [[330, 565], [330, 110], [250, 50], [30, 50], [30, 200], [200, 200], [200, 565]],
-    gum: [{ x: 262, y: 128, r: 36 }], blocks: [rect(130, 100, 14, 60)], sand: [{ x: 225, y: 380, r: 24 }], movers: [{ x: 206, y: 270, w: 46, h: 14, range: 72, period: 800 }], water: [{ x: 40, y: 58, w: 60, h: 40 }] },
-  { name: 'Gletscher', diff: 'schwer', theme: 'eis', par: 3, tee: [90, 520], hole: [265, 95], outline: rect(40, 40, 280, 525),
-    ice: [{ x: 40, y: 40, w: 280, h: 430 }], blocks: [rect(40, 370, 150, 16), rect(190, 215, 130, 16)], water: [{ x: 90, y: 280, r: 30 }], movers: [{ x: 50, y: 140, w: 70, h: 14, range: 190, period: 800 }] },
-  { name: 'Düne', diff: 'leicht', theme: 'strand', par: 3, tee: [100, 520], hole: [180, 95], outline: rect(50, 40, 260, 525),
-    sand: [{ x: 145, y: 200, w: 165, h: 250 }, { x: 50, y: 60, w: 60, h: 60 }], boosts: [{ x: 60, y: 380, w: 70, h: 60, ax: 0, ay: -600 }], bumpers: [{ x: 95, y: 170, r: 18 }], water: [{ x: 258, y: 60, w: 52, h: 100 }] },
-  { name: 'Trampolin', diff: 'leicht', theme: 'rasen', par: 3, tee: [180, 525], hole: [180, 90], outline: rect(50, 40, 260, 525),
-    water: [{ x: 50, y: 230, w: 260, h: 90 }], jumps: [{ x: 90, y: 350, r: 24 }, { x: 180, y: 350, r: 24 }, { x: 270, y: 350, r: 24 }], blocks: [rect(150, 130, 60, 12)], movers: [{ x: 60, y: 185, w: 70, h: 14, range: 170, period: 1100 }] },
-  { name: 'Magnetberg', diff: 'mittel', theme: 'nacht', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(50, 40, 260, 525),
-    magnets: [{ x: 95, y: 340, r: 85, f: 520 }, { x: 265, y: 210, r: 85, f: 520 }], blocks: [rect(160, 270, 40, 14)], water: [{ x: 180, y: 420, r: 22 }], sand: [{ x: 90, y: 100, r: 32 }], movers: [{ x: 60, y: 140, w: 70, h: 14, range: 170, period: 850 }] },
-  { name: 'Schlittschuh', diff: 'schwer', theme: 'eis', par: 4, tee: [85, 520], hole: [85, 95], outline: [[40, 565], [40, 330], [200, 330], [200, 200], [40, 200], [40, 40], [320, 40], [320, 565]],
-    ice: [{ x: 200, y: 180, w: 120, h: 385 }], gum: [{ x: 200, y: 60, w: 34, h: 70 }], bumpers: [{ x: 300, y: 60, r: 18 }] },
-  { name: 'Klebefalle', slopes: [{ x: 40, y: 40, w: 280, h: 105, ax: 90, ay: 0 }], diff: 'schwer', theme: 'bonbon', par: 4, tee: [180, 525], hole: [180, 85], outline: rect(40, 40, 280, 525),
-    gum: [{ x: 40, y: 390, w: 180, h: 34 }, { x: 140, y: 260, w: 180, h: 34 }], jumps: [{ x: 90, y: 460, r: 20 }], movers: [{ x: 60, y: 212, w: 90, h: 14, range: 150, period: 900 }] },
-  { name: 'Loggia-Finale', diff: 'schwer', theme: 'nacht', par: 4, tee: [85, 525], hole: [270, 85], outline: rect(40, 40, 280, 525),
-    blocks: [rect(150, 420, 14, 145), rect(40, 190, 160, 14)], ice: [{ x: 40, y: 290, w: 280, h: 70 }], gum: [{ x: 280, y: 250, r: 28 }], water: [{ x: 40, y: 204, w: 90, h: 40 }],
-    magnets: [{ x: 230, y: 490, r: 60, f: 480 }], jumps: [{ x: 85, y: 410, r: 20 }], movers: [{ x: 200, y: 140, w: 50, h: 12, range: 65, period: 700 }], sand: [{ x: 90, y: 110, r: 40 }] },
-  { name: 'Windmühle', diff: 'leicht', par: 3, tee: [180, 520], hole: [235, 95], outline: rect(60, 40, 240, 525),
-    spinners: [{ x: 180, y: 330, r: 62, period: 960 }], blocks: [rect(60, 324, 48, 14), rect(252, 324, 48, 14), rect(160, 180, 140, 14)], sand: [{ x: 105, y: 110, r: 30 }] },
-  { name: 'Zuckerguss', diff: 'leicht', theme: 'bonbon', par: 3, tee: [110, 520], hole: [240, 95], outline: rect(50, 40, 260, 525),
-    gum: [{ x: 170, y: 270, w: 140, h: 50 }], boosts: [{ x: 60, y: 290, w: 80, h: 70, ax: 0, ay: -500 }], bumpers: [{ x: 110, y: 130, r: 20 }], water: [{ x: 200, y: 400, r: 32 }] },
-  { name: 'Strandbar', diff: 'leicht', theme: 'strand', par: 3, tee: [90, 520], hole: [270, 110], outline: [[40, 565], [40, 250], [170, 40], [320, 40], [320, 260], [190, 420], [190, 565]],
-    sand: [{ x: 235, y: 220, r: 36 }, { x: 95, y: 330, r: 26 }], bumpers: [{ x: 165, y: 330, r: 15 }], water: [{ x: 262, y: 300, r: 24 }] },
-  { name: 'Doppelmühle', slopes: [{ x: 50, y: 40, w: 260, h: 100, ax: 70, ay: 0 }], diff: 'mittel', par: 3, tee: [180, 525], hole: [180, 85], outline: rect(50, 40, 260, 525),
-    spinners: [{ x: 115, y: 360, r: 55, period: 900 }, { x: 245, y: 210, r: 55, period: 760 }], blocks: [rect(230, 350, 80, 14), rect(50, 200, 80, 14)], sand: [{ x: 95, y: 450, r: 26 }] },
-  { name: 'Rohrpost', diff: 'mittel', theme: 'eis', par: 3, tee: [180, 520], hole: [180, 90], outline: rect(40, 40, 280, 525),
-    blocks: [rect(40, 300, 280, 16)], pipes: [{ a: [80, 350], b: [280, 260], ox: 0, oy: -1 }, { a: [280, 350], b: [80, 260], ox: 0, oy: -1 }], ice: [{ x: 40, y: 130, w: 280, h: 100 }], bumpers: [{ x: 180, y: 190, r: 18 }], sand: [{ x: 180, y: 420, r: 30 }], movers: [{ x: 60, y: 125, w: 70, h: 14, range: 170, period: 850 }] },
-  { name: 'Eiskanal', diff: 'mittel', theme: 'eis', par: 3, tee: [80, 525], hole: [80, 95], outline: [[40, 565], [40, 40], [150, 40], [150, 170], [320, 250], [320, 400], [150, 480], [150, 565]],
-    ice: [{ x: 40, y: 170, w: 280, h: 290 }], slopes: [{ x: 210, y: 230, w: 110, h: 190, ax: -170, ay: 0 }], water: [{ x: 250, y: 325, r: 26 }], movers: [{ x: 44, y: 135, w: 40, h: 12, range: 62, period: 800 }] },
-  { name: 'Karussell', slopes: [{ x: 40, y: 40, w: 280, h: 75, ax: -85, ay: 0 }], diff: 'schwer', theme: 'nacht', par: 4, tee: [180, 525], hole: [180, 90], outline: rect(40, 40, 280, 525),
-    spinners: [{ x: 180, y: 330, r: 84, period: 700 }], magnets: [{ x: 85, y: 170, r: 75, f: 520 }, { x: 275, y: 170, r: 75, f: 520 }], blocks: [rect(150, 125, 60, 12)] },
-  { name: 'Minenfeld', diff: 'schwer', theme: 'bonbon', par: 4, tee: [180, 530], hole: [180, 80], outline: rect(40, 40, 280, 525),
-    bumpers: [{ x: 90, y: 440, r: 15 }, { x: 180, y: 410, r: 15 }, { x: 270, y: 440, r: 15 }, { x: 130, y: 260, r: 15 }, { x: 230, y: 260, r: 15 }], gum: [{ x: 90, y: 340, r: 26 }, { x: 180, y: 330, r: 26 }, { x: 270, y: 340, r: 26 }, { x: 90, y: 180, r: 26 }, { x: 180, y: 170, r: 22 }, { x: 270, y: 180, r: 26 }] },
-  { name: 'Endgegner', diff: 'schwer', theme: 'nacht', par: 4, tee: [85, 530], hole: [275, 85], outline: rect(40, 40, 280, 525),
-    water: [{ x: 40, y: 330, w: 280, h: 70 }], jumps: [{ x: 85, y: 430, r: 20 }, { x: 265, y: 430, r: 20 }], blocks: [rect(170, 440, 16, 125)], spinners: [{ x: 180, y: 235, r: 60, period: 640 }], movers: [{ x: 170, y: 130, w: 60, h: 12, range: 85, period: 620 }], sand: [{ x: 80, y: 90, r: 34 }] },
-  { name: 'Kuhweide', diff: 'leicht', par: 3, tee: [90, 520], hole: [265, 95], outline: [[40, 565], [40, 330], [150, 260], [150, 40], [320, 40], [320, 330], [170, 420], [170, 565]],
-    water: [{ x: 175, y: 360, r: 22 }], sand: [{ x: 285, y: 250, r: 32 }], blocks: [rect(150, 165, 80, 14)], bumpers: [{ x: 235, y: 235, r: 14 }] },
-  { name: 'Fließband', diff: 'mittel', par: 4, tee: [180, 525], hole: [180, 80], outline: rect(40, 40, 280, 525),
-    slopes: [{ x: 40, y: 370, w: 280, h: 62, ax: 80, ay: 0 }, { x: 40, y: 200, w: 280, h: 62, ax: -80, ay: 0 }], bumpers: [{ x: 120, y: 316, r: 15 }, { x: 240, y: 316, r: 15 }], movers: [{ x: 50, y: 140, w: 70, h: 14, range: 130, period: 850 }], sand: [{ x: 80, y: 95, r: 30 }], water: [{ x: 262, y: 70, w: 58, h: 70 }] },
-  { name: 'Mühlbach', diff: 'schwer', par: 4, tee: [85, 525], hole: [275, 85], outline: rect(40, 40, 280, 525),
-    water: [{ x: 40, y: 330, w: 110, h: 56 }, { x: 205, y: 330, w: 115, h: 56 }], spinners: [{ x: 178, y: 235, r: 56, period: 700 }], slopes: [{ x: 150, y: 420, w: 170, h: 60, ax: -95, ay: 0 }], blocks: [rect(200, 135, 120, 14)], gum: [{ x: 90, y: 150, r: 28 }], sand: [{ x: 180, y: 75, r: 24 }] },
-  // ---------- Lange Bahnen: Kamera folgt dem Ball ----------
-  { name: 'Radweg', diff: 'leicht', par: 5, w: 400, h: 1480, q: 62, path: [[110, 1390], [110, 960], [290, 740], [290, 360], [110, 130]],
-    sand: [{ x: 60, y: 1130, r: 34 }, { x: 330, y: 560, r: 34 }], bumpers: [{ x: 110, y: 1010, r: 16 }, { x: 290, y: 440, r: 16 }], boosts: [{ x: 262, y: 640, w: 56, h: 60, ax: 0, ay: -420 }], movers: [{ x: 52, y: 240, w: 48, h: 14, range: 66, period: 900 }], water: [{ x: 60, y: 1250, r: 26 }] },
-  { name: 'Promenade', diff: 'leicht', theme: 'strand', par: 6, w: 540, h: 1340, q: 60, path: [[110, 1240], [110, 940], [430, 940], [430, 540], [110, 540], [110, 120]],
-    water: [{ x: 270, y: 885, r: 34 }, { x: 485, y: 740, r: 36 }], sand: [{ x: 280, y: 590, r: 34 }, { x: 60, y: 330, r: 34 }], bumpers: [{ x: 110, y: 1090, r: 14 }], movers: [{ x: 374, y: 640, w: 50, h: 14, range: 66, period: 900 }] },
-  { name: 'Zuckerstange', diff: 'leicht', theme: 'bonbon', par: 5, w: 520, h: 1300, q: 62, path: [[410, 1200], [410, 130], [120, 130], [120, 560]],
-    gum: [{ x: 372, y: 800, r: 30 }, { x: 450, y: 620, r: 30 }], bumpers: [{ x: 410, y: 960, r: 16 }, { x: 260, y: 130, r: 16 }], boosts: [{ x: 382, y: 380, w: 56, h: 70, ax: 0, ay: -420 }], spinners: [{ x: 120, y: 330, r: 36, period: 1000 }] },
-  { name: 'Rodelbahn', diff: 'leicht', theme: 'eis', par: 5, w: 460, h: 1500, q: 62, path: [[110, 1410], [110, 1060], [340, 830], [340, 470], [110, 250], [110, 120]],
-    ice: [{ x: 48, y: 1070, w: 124, h: 160 }, { x: 278, y: 480, w: 124, h: 230 }], bumpers: [{ x: 225, y: 945, r: 15 }], spinners: [{ x: 340, y: 760, r: 36, period: 1100 }], water: [{ x: 64, y: 300, r: 20 }] },
-  { name: 'Stadtring', diff: 'mittel', par: 8, w: 700, h: 1200, q: 56, path: [[100, 1110], [100, 110], [600, 110], [600, 960], [340, 960], [340, 380]],
-    movers: [{ x: 44, y: 800, w: 48, h: 14, range: 64, period: 800 }, { x: 544, y: 420, w: 48, h: 14, range: 64, period: 700 }], spinners: [{ x: 100, y: 420, r: 40, period: 900 }], bumpers: [{ x: 350, y: 110, r: 16 }, { x: 600, y: 700, r: 16 }],
-    sand: [{ x: 470, y: 990, r: 28 }], slopes: [{ x: 284, y: 330, w: 112, h: 130, ax: 75, ay: 0 }], blocks: [rect(284, 640, 62, 14)] },
-  { name: 'Leinekurve', diff: 'mittel', theme: 'strand', par: 7, w: 520, h: 1720, q: 55, path: [[110, 1620], [110, 1380], [400, 1160], [110, 920], [400, 680], [110, 440], [300, 130]],
-    water: [{ x: 255, y: 1230, r: 24 }, { x: 260, y: 760, r: 24 }, { x: 62, y: 1500, r: 28 }], sand: [{ x: 390, y: 1130, r: 26 }, { x: 118, y: 900, r: 26 }], bumpers: [{ x: 255, y: 1040, r: 13 }, { x: 255, y: 560, r: 13 }], spinners: [{ x: 205, y: 285, r: 34, period: 820 }], movers: [{ x: 60, y: 1440, w: 44, h: 14, range: 56, period: 800 }] },
-  { name: 'Nachtbus', diff: 'mittel', theme: 'nacht', par: 8, w: 600, h: 1480, q: 56, path: [[100, 1390], [100, 1080], [490, 1080], [490, 700], [100, 700], [100, 330], [490, 330], [490, 120]],
-    boosts: [{ x: 240, y: 1052, w: 80, h: 56, ax: 520, ay: 0 }], magnets: [{ x: 300, y: 770, r: 70, f: 420 }], movers: [{ x: 434, y: 900, w: 46, h: 14, range: 66, period: 760 }], pipes: [{ a: [64, 1042], b: [490, 1010], ox: 0, oy: -1 }], spinners: [{ x: 100, y: 520, r: 38, period: 800 }], bumpers: [{ x: 300, y: 330, r: 16 }], slopes: [{ x: 434, y: 64, w: 112, h: 110, ax: -75, ay: 0 }] },
-  { name: 'Kaugummiband', diff: 'mittel', theme: 'bonbon', par: 7, w: 600, h: 1400, q: 57, path: [[490, 1310], [490, 900], [110, 900], [110, 500], [490, 500], [490, 120]],
-    gum: [{ x: 433, y: 1090, w: 72, h: 40 }, { x: 260, y: 900, w: 60, h: 57 }, { x: 53, y: 660, w: 70, h: 40 }], jumps: [{ x: 460, y: 1170, r: 18 }], bumpers: [{ x: 380, y: 880, r: 14 }, { x: 240, y: 480, r: 14 }, { x: 330, y: 525, r: 14 }], movers: [{ x: 433, y: 330, w: 46, h: 14, range: 68, period: 780 }] },
-  { name: 'Brockenabfahrt', diff: 'schwer', theme: 'eis', par: 8, w: 620, h: 1760, q: 53, path: [[100, 1670], [100, 1300], [510, 1300], [510, 940], [260, 940], [100, 760], [100, 440], [420, 440], [420, 120]],
-    ice: [{ x: 47, y: 1360, w: 106, h: 200 }, { x: 160, y: 1247, w: 250, h: 106 }, { x: 457, y: 1000, w: 106, h: 180 }, { x: 160, y: 387, w: 200, h: 106 }], water: [{ x: 540, y: 1250, r: 24 }, { x: 47, y: 560, w: 44, h: 80 }], bumpers: [{ x: 290, y: 1300, r: 14 }, { x: 380, y: 915, r: 14 }], spinners: [{ x: 100, y: 700, r: 34, period: 700 }], slopes: [{ x: 367, y: 230, w: 106, h: 70, ax: 0, ay: 300 }, { x: 367, y: 67, w: 106, h: 110, ax: 85, ay: 0 }] },
-  { name: 'Bermudadreieck', diff: 'schwer', theme: 'strand', par: 8, w: 660, h: 1500, q: 54, path: [[110, 1410], [110, 1050], [540, 1050], [540, 640], [300, 640], [110, 450], [110, 130], [430, 130]],
-    water: [{ x: 56, y: 1220, w: 60, h: 50 }, { x: 270, y: 996, w: 90, h: 58 }, { x: 494, y: 800, r: 26 }, { x: 200, y: 545, r: 22 }, { x: 56, y: 280, w: 108, h: 62 }], jumps: [{ x: 110, y: 392, r: 20 }], movers: [{ x: 486, y: 900, w: 44, h: 14, range: 64, period: 640 }], bumpers: [{ x: 420, y: 615, r: 14 }, { x: 250, y: 150, r: 14 }], sand: [{ x: 460, y: 1085, r: 24 }], slopes: [{ x: 380, y: 76, w: 100, h: 108, ax: 0, ay: 85 }] },
-  { name: 'Ihmezentrum', diff: 'schwer', theme: 'nacht', par: 8, w: 680, h: 1440, q: 54, path: [[100, 1350], [100, 100], [330, 100], [330, 1080], [580, 1080], [580, 420]],
-    boosts: [{ x: 72, y: 940, w: 56, h: 60, ax: 0, ay: -520 }, { x: 302, y: 560, w: 56, h: 60, ax: 0, ay: 520 }], movers: [{ x: 46, y: 1130, w: 46, h: 14, range: 62, period: 620 }, { x: 46, y: 480, w: 46, h: 14, range: 62, period: 520 }, { x: 276, y: 760, w: 46, h: 14, range: 62, period: 560 }], spinners: [{ x: 100, y: 800, r: 38, period: 640 }, { x: 330, y: 420, r: 38, period: 700 }, { x: 580, y: 760, r: 36, period: 600 }], magnets: [{ x: 60, y: 250, r: 60, f: 480 }], pipes: [{ a: [375, 1115], b: [330, 170], ox: 0, oy: 1 }], bumpers: [{ x: 455, y: 1080, r: 15 }], slopes: [{ x: 526, y: 366, w: 108, h: 120, ax: -85, ay: 0 }] },
-  { name: 'Marathon', diff: 'schwer', theme: 'rasen', par: 9, w: 640, h: 1900, q: 54, path: [[110, 1810], [110, 1500], [530, 1500], [530, 1180], [320, 1180], [110, 990], [110, 640], [530, 640], [530, 330], [300, 330], [300, 110]],
-    sand: [{ x: 156, y: 1640, r: 30 }, { x: 420, y: 1465, r: 30 }, { x: 66, y: 820, r: 32 }], water: [{ x: 250, y: 1500, w: 60, h: 54 }, { x: 487, y: 1320, r: 26 }, { x: 330, y: 586, w: 70, h: 52 }], bumpers: [{ x: 210, y: 1080, r: 13 }, { x: 530, y: 500, r: 14 }], gum: [{ x: 110, y: 910, r: 26 }], spinners: [{ x: 110, y: 730, r: 36, period: 680 }], movers: [{ x: 246, y: 230, w: 44, h: 14, range: 64, period: 600 }], boosts: [{ x: 400, y: 302, w: 60, h: 56, ax: -420, ay: 0 }, { x: 340, y: 1472, w: 60, h: 56, ax: 520, ay: 0 }], slopes: [{ x: 246, y: 56, w: 108, h: 110, ax: 80, ay: 0 }] },
+  { name: 'Ententeich', par: 3, tee: [72, 565], hole: [288, 560], outline: [[30, 605], ...bogen(180, 190, 150, 150, 2, 4), [330, 605], [246, 605], ...zurueck(bogen(180, 190, 66, 66, 2, 4)), [114, 605]],
+    see: [[114, 800], ...bogen(180, 190, 66, 66, 2, 4), [246, 800]], figs: zw([112, 118], [196, 88]), sand: [{ x: 290, y: 245, r: 38, ry: 52 }, { x: 50, y: 400, r: 24, ry: 44 }] },
+  { name: 'Zebrainsel', theme: 'strand', frei: true, par: 3, tee: [180, 580], hole: [165, 68], holes: [[165, 68], [112, 274]], outline: rect(24, 30, 312, 590),
+    ice: [{ x: 24, y: 118, w: 312, h: 58 }, { x: 24, y: 248, w: 312, h: 52 }, { x: 24, y: 310, w: 312, h: 58 }, { x: 24, y: 430, w: 312, h: 62 }],
+    gum: [{ x: 24, y: 108, w: 312, h: 10 }, { x: 24, y: 176, w: 312, h: 10 }, { x: 24, y: 300, w: 312, h: 10 }, { x: 24, y: 492, w: 312, h: 10 }], sand: [{ x: 24, y: 238, w: 312, h: 10 }, { x: 24, y: 368, w: 312, h: 10 }, { x: 24, y: 420, w: 312, h: 10 }],
+    slopes: [{ x: 24, y: 186, w: 156, h: 52, ax: -70, ay: 0 }, { x: 180, y: 186, w: 156, h: 52, ax: 70, ay: 0 }, { x: 24, y: 378, w: 156, h: 42, ax: -70, ay: 0 }, { x: 180, y: 378, w: 156, h: 42, ax: 70, ay: 0 }],
+    figs: zw([60, 140], [225, 172, 'herbst'], [140, 222, 'baum'], [150, 288], [272, 270], [205, 345], [128, 402, 'gelb'], [236, 412, 'baum']) },
+  { name: 'Rundkurs', par: 3, tee: [180, 575], hole: [250, 72], outline: achteck(28, 32, 304, 588, 56), teiche: [achteck(112, 118, 136, 400, 30)], slopes: [{ x: 58, y: 200, w: 24, h: 200, ax: 0, ay: -90 }], sand: [{ x: 74, y: 118, r: 24 }, { x: 290, y: 330, r: 26, ry: 44 }], figs: zw([290, 190]) },
+  { name: 'Zielscheibe', par: 2, tee: [180, 570], hole: [180, 235], outline: rect(28, 32, 304, 588), gum: [132, 100, 68, 36].map((r) => ({ x: 180, y: 235, r, i: r - 9 })), pipes: [{ a: [62, 470], b: [180, 95], ox: 0, oy: 1 }], figs: zw([205, 300], [300, 470, 'baum'], [60, 80, 'gelb']) },
+  { name: 'Bonbonfeld', theme: 'bonbon', par: 2, tee: [180, 72], hole: [92, 572], outline: rect(28, 32, 304, 588), slopes: [{ x: 28, y: 120, w: 304, h: 350, ax: 0, ay: 60 }],
+    bumpers: [0, 1, 2, 3, 4].flatMap((r) => (r % 2 ? [105, 180, 255] : [68, 142, 218, 292]).map((x) => ({ x, y: 160 + r * 66, r: 11 }))), figs: zw([140, 560, 'herbst']) },
+  { name: 'Eissee', theme: 'eis', par: 2, tee: [280, 580], hole: [122, 190], outline: rect(28, 32, 304, 588), ice: [{ x: 28, y: 130, w: 304, h: 390 }], water: [{ x: 178, y: 235, r: 46, ry: 32 }, { x: 104, y: 420, r: 36, ry: 24 }, { x: 290, y: 350, r: 28, ry: 40 }], gum: [{ x: 78, y: 88, r: 26, ry: 18 }], figs: zw([84, 330], [214, 400]) },
+  { name: 'Alte Mühle', par: 2, tee: [180, 575], hole: [180, 80], outline: [[60, 620], [60, 420], [120, 370], [120, 260], [50, 200], [50, 32], [310, 32], [310, 200], [240, 260], [240, 370], [300, 420], [300, 620]], spinners: [{ x: 180, y: 315, r: 50, period: 1000 }], sand: [{ x: 82, y: 72, r: 26 }], figs: zw([260, 130, 'schaf']) },
+  { name: 'Kreuzung', par: 2, tee: [180, 520], hole: [285, 285], outline: [[130, 570], [130, 335], [30, 335], [30, 235], [130, 235], [130, 90], [230, 90], [230, 235], [330, 235], [330, 335], [230, 335], [230, 570]], bumpers: [{ x: 180, y: 285, r: 17 }], water: [{ x: 58, y: 285, r: 20 }], slopes: [{ x: 130, y: 90, w: 100, h: 70, ax: 0, ay: 80 }] },
+  { name: 'Schnecke', theme: 'strand', par: 4, tee: [70, 455], hole: [182, 215], outline: rect(28, 70, 304, 430), blocks: [[[112, 500], [112, 152], [252, 152], [252, 405], [240, 405], [240, 164], [124, 164], [124, 500]]], boosts: [{ x: 45, y: 250, w: 52, h: 60, ax: 0, ay: -420 }], bumpers: [{ x: 306, y: 98, r: 16 }] },
+  { name: 'Zwei Inseln', theme: 'strand', frei: true, par: 2, tee: [180, 530], hole: [180, 130], outline: [...bogen(180, 150, 128, 108, 1, 4), ...bogen(180, 150, 128, 108, 4, 5).slice(1, 7), [212, 262], [212, 400], ...bogen(180, 510, 128, 108, 3, 4).slice(2), ...bogen(180, 510, 128, 108, 4, 7).slice(1, 23), [148, 400], [148, 262]].slice(2), sand: [{ x: 98, y: 130, r: 26 }], figs: zw([240, 120, 'baum'], [80, 510, 'gelb'], [286, 540, 'kuh']) },
+  { name: 'Herzbahn', theme: 'bonbon', par: 2, tee: [180, 530], hole: [106, 175], outline: [[180, 600], [40, 300], [30, 235], ...bogen(105, 170, 75, 75, 2, 4), ...bogen(255, 170, 75, 75, 2, 4), [330, 235], [320, 300]], blocks: [rect(174, 180, 12, 130)], gum: [{ x: 106, y: 260, r: 34, ry: 20 }], bumpers: [{ x: 255, y: 230, r: 17 }] },
+  { name: 'Einmal rum', par: 3, tee: [215, 485], hole: [145, 485], outline: kreis(180, 330, 152, 200), teiche: [kreis(180, 330, 66, 108)], blocks: [rect(174, 428, 12, 112)], sand: [{ x: 68, y: 330, r: 26, ry: 40 }], figs: zw([180, 178]) },
+  { name: 'Portalzimmer', theme: 'nacht', par: 2, tee: [105, 545], hole: [262, 90], outline: rect(28, 32, 304, 578), blocks: [rect(174, 32, 12, 578), rect(28, 314, 304, 12)], pipes: [{ a: [70, 370], b: [262, 560], ox: 0, oy: -1 }, { a: [140, 370], b: [262, 270], ox: 0, oy: -1 }, { a: [262, 370], b: [100, 270], ox: 0, oy: -1 }, { a: [100, 85], b: [300, 180], ox: -1, oy: 0 }], sand: [{ x: 215, y: 150, r: 22 }], figs: zw([60, 180]) },
+  { name: 'Förderbänder', par: 2, tee: [70, 565], hole: [290, 90], outline: rect(28, 40, 304, 570), slopes: [{ x: 28, y: 400, w: 304, h: 60, ax: 90, ay: 0 }, { x: 28, y: 280, w: 304, h: 60, ax: -90, ay: 0 }, { x: 28, y: 160, w: 304, h: 60, ax: 90, ay: 0 }], figs: zw([180, 372, 'baum'], [110, 250], [250, 250]) },
+  { name: 'Flipper', theme: 'bonbon', par: 2, tee: [300, 570], hole: [142, 500], outline: [[272, 610], [272, 250], [262, 250], [262, 480], [180, 560], [104, 560], [28, 480], [28, 160], ...bogen(180, 184, 152, 152, 2, 4), [332, 610]], boosts: [{ x: 276, y: 380, w: 52, h: 80, ax: 0, ay: -620 }],
+    bumpers: [{ x: 95, y: 210, r: 19 }, { x: 195, y: 210, r: 19 }, { x: 145, y: 285, r: 19 }, { x: 75, y: 350, r: 13 }, { x: 215, y: 350, r: 13 }], slopes: [{ x: 28, y: 390, w: 234, h: 50, ax: 0, ay: 60 }] },
+  { name: 'Sanduhr', theme: 'nacht', par: 2, tee: [180, 565], hole: [180, 85], outline: [[40, 610], [40, 520], [148, 330], [40, 140], [40, 40], [320, 40], [320, 140], [212, 330], [320, 520], [320, 610]], sand: [{ x: 110, y: 100, r: 34 }, { x: 250, y: 100, r: 34 }, { x: 180, y: 175, r: 20 }], figs: zw([180, 455]) },
+  { name: 'Hafenschranke', theme: 'strand', par: 2, tee: [70, 330], hole: [290, 330], outline: rect(28, 210, 304, 240), blocks: [rect(120, 210, 12, 90), rect(228, 360, 12, 90)], movers: [{ x: 140, y: 268, w: 44, h: 13, range: 36, period: 700 }, { x: 140, y: 380, w: 44, h: 13, range: 36, period: 900 }], water: [{ x: 180, y: 240, r: 18 }] },
+  { name: 'Kuhweide', par: 2, tee: [180, 520], hole: [180, 290], outline: [[180, 40], [335, 320], [180, 600], [25, 320]], blocks: [[[116, 268], [166, 222], [174, 231], [125, 277]], [[244, 268], [194, 222], [186, 231], [235, 277]]], sand: [{ x: 180, y: 380, r: 30, ry: 18 }], figs: zw([120, 420, 'kuh'], [240, 430, 'schaf'], [180, 140, 'baum']) },
+  { name: 'Übers Eck', par: 2, tee: [82, 560], hole: [285, 110], outline: [[36, 610], [36, 120], [110, 46], [330, 46], [330, 170], [150, 170], [150, 610]], figs: zw([60, 330], [122, 330]), ice: [{ x: 36, y: 380, w: 114, h: 90 }], sand: [{ x: 210, y: 70, r: 22 }] },
+  { name: 'Trampolinsee', theme: 'strand', frei: true, par: 3, tee: [180, 580], hole: [240, 80], outline: rect(60, 480, 240, 145), plates: [rect(40, 232, 280, 175), rect(60, 30, 240, 130)], jumps: [{ x: 180, y: 505, r: 24 }, { x: 180, y: 258, r: 24 }],
+    sand: [{ x: 180, y: 345, r: 60, ry: 34 }, { x: 180, y: 95, r: 40, ry: 28 }], figs: zw([80, 285, 'gelb'], [282, 380]) },
+  { name: 'Magnetfeld', theme: 'nacht', par: 2, tee: [180, 560], hole: [180, 95], outline: achteck(36, 40, 288, 570, 70), magnets: [{ x: 95, y: 370, r: 82, f: 480 }, { x: 265, y: 240, r: 82, f: 480 }], figs: zw([180, 310, 'stein'], [130, 150]) },
+  { name: 'Treppe', par: 3, tee: [75, 560], hole: [285, 90], outline: [[30, 605], [30, 420], [125, 420], [125, 240], [225, 240], [225, 45], [330, 45], [330, 330], [230, 330], [230, 510], [130, 510], [130, 605]], figs: zw([180, 375]), slopes: [{ x: 225, y: 150, w: 105, h: 60, ax: 0, ay: 110 }] },
+  { name: 'Schlammschlacht', theme: 'bonbon', par: 3, tee: [70, 90], hole: [290, 560], outline: rect(28, 40, 304, 570), gum: [{ x: 230, y: 130, r: 58, ry: 40 }, { x: 90, y: 260, r: 50, ry: 58 }, { x: 250, y: 330, r: 54, ry: 44 }, { x: 120, y: 470, r: 60, ry: 42 }], figs: zw([170, 200], [190, 420, 'herbst'], [240, 520]) },
+  { name: 'Slalom', theme: 'eis', par: 4, tee: [80, 575], hole: [80, 85], outline: rect(28, 40, 304, 580), blocks: [rect(28, 470, 205, 12), rect(127, 330, 205, 12), rect(28, 190, 205, 12)], ice: [{ x: 28, y: 202, w: 304, h: 128 }], bumpers: [{ x: 308, y: 64, r: 16 }], figs: zw([180, 405]) },
+  { name: 'Windkanal', par: 2, tee: [180, 570], hole: [100, 90], outline: [[110, 615], [110, 480], [40, 430], [40, 40], [320, 40], [320, 430], [250, 480], [250, 615]], slopes: [{ x: 40, y: 200, w: 280, h: 180, ax: 60, ay: 0 }], blocks: [rect(160, 130, 100, 12)], figs: zw([80, 160], [180, 420, 'stein']) },
+  { name: 'Doppelteich', par: 3, tee: [180, 330], hole: [180, 78], outline: [...bogen(180, 180, 145, 145, 2, 4), [325, 480], ...bogen(180, 480, 145, 145, 0, 2)], teiche: [kreis(180, 180, 58), kreis(180, 480, 58)], sand: [{ x: 70, y: 330, r: 26 }], figs: zw([275, 330], [270, 110]), pipes: [{ a: [180, 592], b: [90, 110], ox: 1, oy: 0 }] },
 ];
+export const imGruen = (l, x, y) => inPoly(l.outline, x, y) || !!l.plates?.some((p) => inPoly(p, x, y));
 for (const l of LEVELS) {
-  if (l.path) { l.long = true; l.tee = l.path[0]; l.hole = l.path[l.path.length - 1]; l.outline = lane(l.path, l.q); }
-  l.w ||= GW; l.h ||= GH; l.max = Math.min(MAX_STROKES, Math.max(8, l.par + (l.path ? 7 : 5)));
-  l.outline = round(l.outline, l.long ? 40 : 26); l.blocks = (l.blocks || []).map((b) => round(b, 6));
+  l.w = GW; l.h = GH; l.max = MAX_STROKES; l.holes ||= [l.hole];
+  l.outline = round(l.outline, 26); if (l.plates) l.plates = l.plates.map((p) => round(p, 26)); l.blocks = (l.blocks || []).map((b) => round(b, 6));
+  for (const t of l.teiche || []) l.blocks.push(Object.assign(round(t, 14), { teich: true }));
+  for (const f of l.figs ||= []) f.r = FIGR[f.k];
   l.segs = [];
-  for (const m of [...(l.movers || []), ...(l.spinners || [])]) m.period = Math.round(m.period * 0.78);
-  for (const z of [...(l.slopes || [])]) { // Wand am Ende? Dann führt dort ein zweiter Pfeilstreifen vom Feld herunter
+  for (const z of l.frei ? [] : [...(l.slopes || [])]) { // Wand am Ende? Dann führt dort ein zweiter Pfeilstreifen vom Feld herunter
     const mx = z.x + z.w / 2, my = z.y + z.h / 2, frei = (x, y) => inPoly(l.outline, x, y) && !(l.blocks || []).some((b) => inPoly(b, x, y)), S = 34, G = 14;
     if (z.ax && !frei(z.ax > 0 ? z.x + z.w + G : z.x - G, my)) {
       const x = z.ax > 0 ? z.x + z.w - S : z.x, d = frei(x + S / 2, z.y + z.h + G) ? 1 : -1;
@@ -168,8 +100,8 @@ for (const l of LEVELS) {
       l.slopes.push({ x: z.x, y, w: z.w, h: S, ax: 90 * d, ay: 0, rand: true }); z.h -= S; if (z.ay < 0) z.y += S;
     }
   }
-  for (const z of l.slopes || []) if (!z.ay && !z.rand) l.wind = z.wind = true; // seitlicher Schub ist Wind, sonst ist es eine Schräge
-  for (const poly of [l.outline, ...l.blocks])
+  for (const z of l.slopes || []) if (l.name === 'Windkanal' && !z.ay && !z.rand) l.wind = z.wind = true; // seitlicher Schub ist Wind, sonst ist es eine Schräge
+  for (const poly of l.frei ? l.blocks : [l.outline, ...l.blocks])
     poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; if (p[0] !== q[0] || p[1] !== q[1]) l.segs.push([p[0], p[1], q[0], q[1]]); });
 }
 
@@ -183,8 +115,12 @@ function nearSegs(l, x, y) {
   }
   return q;
 }
-const inZone = (z, x, y) => z.r ? (x - z.x) * (x - z.x) + (y - z.y) * (y - z.y) < z.r * z.r
-  : x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h;
+const inZone = (z, x, y) => {
+  if (!z.r) return x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h;
+  const dx = x - z.x, dy = (y - z.y) * (z.ry ? z.r / z.ry : 1), q = dx * dx + dy * dy;
+  return q < z.r * z.r && (!z.i || q > z.i * z.i);
+};
+export { inZone };
 export function inPoly(poly, x, y) {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -255,6 +191,7 @@ export function stepShot(l, s) {
     circle(m.x, m.y, 11 + BALL, 0, 0.8);
   }
   for (const b of l.bumpers || []) circle(b.x, b.y, b.r + BALL, 0, 1.05);
+  for (const f of l.figs || []) circle(f.x, f.y, f.r + BALL, 0, 0.62);
   for (const [ax, ay, bx, by] of nearSegs(l, s.x, s.y)) {
     const ex = bx - ax, ey = by - ay;
     let t = ((s.x - ax) * ex + (s.y - ay) * ey) / (ex * ex + ey * ey);
@@ -293,22 +230,25 @@ export function stepShot(l, s) {
     if (q < CARRY) { const k = (q > CARRY - 30 ? (CARRY - q) / 30 : 1) * (fr + 170) * DT; s.vx += ux * k; s.vy += uy * k; }
   }
   let v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
-  const hx = l.hole[0] - s.x, hy = l.hole[1] - s.y, hd = Math.sqrt(hx * hx + hy * hy);
+  let loch = l.hole, hx = loch[0] - s.x, hy = loch[1] - s.y;
+  for (const q of l.holes || []) { const a = q[0] - s.x, b = q[1] - s.y; if (a * a + b * b < hx * hx + hy * hy) { loch = q; hx = a; hy = b; } } // das nächste Loch zählt
+  const hd = Math.sqrt(hx * hx + hy * hy);
   if (hd < HOLE && s.n < MAX_TICKS) { // über dem Loch: fallen und zur Mitte kippen
-    s.vz += (GRAV[l.diff] || GRAV.mittel) * DT; s.z += s.vz * DT;
+    s.vz += GRAV * DT; s.z += s.vz * DT;
     s.vx += hx / HOLE * TILT * DT; s.vy += hy / HOLE * TILT * DT;
     if (s.z >= DEEP) { s.vx = s.vy = 0; s.sunk = s.over = true; }
     return;
   }
   if (s.z > 0) { // an der hinteren Kante: herausspringen kostet Schwung, wer zu tief ist, prallt zurück
-    const nx = -hx / hd, ny = -hy / hd, out = s.vx * nx + s.vy * ny, sl = s.vx * ny - s.vy * nx, e = out * out + 0.45 * sl * sl - 2 * (GRAV[l.diff] || GRAV.mittel) * s.z; // wer nur streift, rutscht leichter wieder heraus
+    const nx = -hx / hd, ny = -hy / hd, out = s.vx * nx + s.vy * ny, sl = s.vx * ny - s.vy * nx, e = out * out + 0.45 * sl * sl - 2 * GRAV * s.z; // wer nur streift, rutscht leichter wieder heraus
     s.lip = out > 1 ? out : 1;
     const to = e > 0 ? Math.min(0.92 * out, Math.sqrt(e)) : -0.35 * out;
     s.vx += (to - out) * nx; s.vy += (to - out) * ny;
-    if (e > 0) s.z = s.vz = 0; else { s.x = l.hole[0] + nx * (HOLE - 0.2); s.y = l.hole[1] + ny * (HOLE - 0.2); }
+    if (e > 0) s.z = s.vz = 0; else { s.x = loch[0] + nx * (HOLE - 0.2); s.y = loch[1] + ny * (HOLE - 0.2); }
     v = Math.sqrt(s.vx * s.vx + s.vy * s.vy);
   } else if (hd < HOLE + LIP && fr <= FRICTION) { s.vx += hx / hd * 210 * DT; s.vy += hy / hd * 210 * DT; slope = true; v = Math.sqrt(s.vx * s.vx + s.vy * s.vy); } // liegt auf der Kante und kippt
-  for (const z of l.water || []) if (inZone(z, s.x, s.y)) {
+  const platsch = l.frei && !imGruen(l, s.x, s.y) ? [1] : (l.water || []).filter((z) => inZone(z, s.x, s.y));
+  if (platsch.length) {
     s.wx = s.x; s.wy = s.y; s.x = s.x0; s.y = s.y0; s.vx = s.vy = 0; s.water = s.reset = s.over = true; return;
   }
   if (v > 0) {
@@ -319,7 +259,7 @@ export function stepShot(l, s) {
   }
   if ((v < 4 && !slope && !sweeping) || s.n >= MAX_TICKS) {
     s.vx = s.vy = 0; s.over = true;
-    if (!inPoly(l.outline, s.x, s.y)) { s.x = s.x0; s.y = s.y0; s.reset = true; }
+    if (!imGruen(l, s.x, s.y)) { s.x = s.x0; s.y = s.y0; s.reset = true; }
   }
 }
 export function runShot(l, x, y, vx, vy, tick) {

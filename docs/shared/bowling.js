@@ -1,8 +1,7 @@
 // Bowling-Physik (Draufsicht), auf Server und Client identisch gerechnet.
 export const LW = 200, FOUL = 800, BR = 20, PR = 11, BDT = 1 / 240;
 export const BOWL_MODES = {
-  drei: { label: '3 Frames', info: 'Kurzes Spiel, 3 Frames', frames: 3 },
-  fuenf: { label: '5 Frames', info: 'Mittleres Spiel, 5 Frames', frames: 5 },
+  fuenf: { label: '5 Frames', info: 'Kurzes Spiel, 5 Frames', frames: 5 },
   zehn: { label: '10 Frames', info: 'Volles Spiel wie auf der Bahn', frames: 10 },
 };
 export const PINS = [];

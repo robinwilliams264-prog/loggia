@@ -110,7 +110,7 @@ function renderAll() {
     h('header', { class: 'top' }, h('div', { class: 'brand' }, h('span', { class: 'zeichen', svg: logoSVG(38) }), h('b', {}, 'Loggia')),
       h('button', { class: 'bal', id: 'bal', 'aria-label': 'Zur Kasse', onclick: () => go('kasse') }, balText(me.balance))),
     h('main', { id: 'main', class: 'tab-' + S.tab }, tabs[S.tab]()),
-    h('nav', {}, Object.entries({ hof: 'Loggia', ...(!ARTIFACT && { freunde: 'Freunde' }), chat: 'Chat', kasse: 'Kasse', profil: 'Profil' }).map(([k, l]) => h('button', { 'aria-current': S.tab === k ? 'page' : null, 'data-tab': k, onclick: () => go(k) }, l))));
+    h('nav', {}, Object.entries(NAV).filter(([k]) => !ARTIFACT || k !== 'freunde').map(([k, [l, d]]) => h('button', { 'aria-current': S.tab === k ? 'page' : null, 'data-tab': k, onclick: () => go(k) }, h('span', { svg: ic(d) }), h('small', {}, l)))));
   badge(); if (S.tab === 'chat') scrollChat();
 }
 const balText = (b) => (b === 0 ? 'Quitt' : euro(b, true));
@@ -130,6 +130,32 @@ function refresh() {
 const tabs = { hof, freunde, chat: chatTab, kasse, profil };
 
 // ---------- Startseite ----------
+const KAT = { alle: ['Alle', '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>'],
+  sport: ['Sport', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c4 3.6 4 9.2 0 12.8M18.4 5.6c-4 3.6-4 9.2 0 12.8"/>'], arcade: ['Arcade', '<path d="M7 7h10a5 5 0 0 1 4.8 6.2l-.8 3a2.6 2.6 0 0 1-4.6.8L15 15H9l-1.4 2a2.6 2.6 0 0 1-4.6-.8l-.8-3A5 5 0 0 1 7 7zM8 9.5v3M6.5 11h3M16 11h.01"/>'], brett: ['Brett', '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01"/>'] };
+const NAV = { hof: ['Spiele', KAT.arcade[1]], freunde: ['Freunde', '<circle cx="9" cy="8" r="3.6"/><path d="M2.5 19.5c.6-4 3.2-6 6.5-6s5.9 2 6.5 6M15.5 4.8a3.6 3.6 0 0 1 0 6.4M18 14.2c2 .8 3.2 2.6 3.5 5.3"/>'], chat: ['Chat', '<path d="M5 4h14a2.5 2.5 0 0 1 2.5 2.500v8A2.5 2.5 0 0 1 19 17h-7l-5 4v-4H5a2.5 2.5 0 0 1-2.5-2.500v-8A2.5 2.5 0 0 1 5 4zM7.5 9h9M7.5 12.500h5"/>'],
+  kasse: ['Kasse', '<path d="M4 7.500h14.500A2.5 2.5 0 0 1 21 10v7.500a2.5 2.5 0 0 1-2.5 2.500h-13A2.5 2.5 0 0 1 3 17.500V6.500A2.5 2.5 0 0 1 5.5 4H17M16.5 13.800h.01"/>'], profil: ['Profil', '<circle cx="12" cy="8" r="4.2"/><path d="M4 20.500c.8-4.6 3.9-7 8-7s7.2 2.4 8 7"/>'] };
+const ic = (d, z = 24) => `<svg viewBox="0 0 24 24" width="${z}" height="${z}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const favs = () => (mem.favs || '').split(',').filter((k) => META[k]);
+function games() {
+  const key = KAT[S.kat] ? S.kat : 'alle', f = favs(), l = Object.entries(META).filter(([, m]) => key === 'alle' || m.kat === key).sort(([a], [b]) => f.includes(b) - f.includes(a));
+  return h('section', { class: 'games' }, h('div', { class: 'chipsel kats', role: 'group', 'aria-label': 'Kategorie' }, Object.entries(KAT).map(([k, [n, d]]) => h('button', { 'aria-pressed': String(k === key), onclick: () => { S.kat = k; fx('tap'); refresh(); } }, h('span', { svg: ic(d, 18) }), n))),
+    h('div', { class: 'grid' }, l.map(([k, m], i) => { const on = f.includes(k);
+      return h('div', { class: 'cell' + (i === 0 && l.length % 2 ? ' breit' : '') }, h('button', { class: 'tile', style: `background:${m.bg};color:#fff`, onclick: () => sheet(k) }, h('span', { class: 'art', svg: m.art }), h('span', { class: 'lab' }, h('b', {}, m.name), h('small', {}, `${m.players} Spieler`))),
+        h('button', { class: 'herz', 'aria-pressed': String(on), 'aria-label': `${m.name} als Favorit`, onclick: () => { mem.favs = (on ? f.filter((x) => x !== k) : [...f, k]).join(); fx(on ? 'tap' : 'sink'); refresh(); } }, h('span', { svg: ic('<path d="M12 20.300S3.5 15.2 3.5 9.200A4.7 4.7 0 0 1 12 6.500a4.7 4.7 0 0 1 8.5 2.700c0 6-8.5 11.1-8.5 11.100z"/>', 18) }))); })));
+}
+// Werte je Spiel wie auf Platos Profilseite: Level, Balken, gespielt und gewonnen
+const inGame = (u, k) => { const won = u.g?.[k] || 0; return { won, played: Math.max(won, u.p?.[k] || 0) }; };
+const stats = (u) => { const l = Object.entries(META).map(([k, m]) => ({ m, ...inGame(u, k) })).filter((q) => q.played).sort((a, b) => b.played - a.played);
+  return h('section', {}, h('h2', {}, 'Statistik'), l.length ? h('ul', { class: 'list stats' }, l.map(({ m, won, played }) => { const v = level({ won, played }); return h('li', {}, h('span', { class: 'sart', style: `background:${m.bg}` }, h('span', { svg: m.art }), h('em', {}, v.l)), h('div', { class: 'grow' }, h('div', { class: 'zeile' }, h('b', {}, m.name), h('span', {}, `Level ${v.l}`)), h('div', { class: 'bar' }, h('i', { style: `width:${(v.r / v.need) * 100}%` })), h('small', {}, `${played} gespielt, ${won} gewonnen`))); })) : h('p', { class: 'mut' }, 'Noch kein Spiel gegen andere gespielt.')); };
+const banner = (u, size = 104) => h('div', { class: 'banner' }, h('div', { class: 'scene', svg: HERO }), h('div', { class: 'bface' }, face(u, size)), h('h1', {}, u.name), h('p', { class: 'mut' }, FIGS[fig(u)][0]),
+  h('div', { class: 'zahlen' }, [['Level', level(u).l], ['Gespielt', u.played || 0], ['Siege', u.won || 0]].map(([n, v]) => h('div', {}, h('b', {}, v), h('small', {}, n)))));
+function profilOf(id) {
+  if (id === S.me) { go('profil'); return; }
+  const u = user(id); if (!u.id) return; fx('tap');
+  const d = h('dialog', { class: 'sheet pblatt', onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() }, h('div', { class: 'in' }, banner(u), stats(u),
+    !ARTIFACT && (u.friend ? h('button', { class: 'pri', onclick: () => { d.close(); S.invitee = u.id; go('hof'); } }, `${u.name} einladen`) : !S.lobby.wants.some((w) => w.from === S.me && w.to === u.id) && h('button', { class: 'pri', onclick: () => { d.close(); send({ t: 'fadd', uid: u.id }); } }, 'Als Freund adden')), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
+  document.body.append(d); d.showModal();
+}
 const HERO = `<svg viewBox="0 0 400 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b2a6b"/><stop offset=".5" stop-color="#c2527a"/><stop offset=".8" stop-color="#ff9d5c"/><stop offset="1" stop-color="#ffd27a"/></linearGradient><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a3160"/><stop offset="1" stop-color="#2a1f3d"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient></defs>
 <rect width="400" height="210" fill="url(#sky)"/><circle cx="205" cy="128" r="30" fill="#ffe3a0"/><circle cx="205" cy="128" r="70" fill="url(#glow)" opacity=".7"/>
 <path d="M0 160h18v-22h20v14h16v-34l12-12 12 12v30h26v-18h24v24h30v-12h12v-26h18v40h30v-20h22v-16h14v30h24v-24h26v12h20v-22h14v-10l10-12 10 12v40h28v60H0z" fill="#5b2f5e"/><g fill="#ffd27a">${[[24, 146], [60, 126], [70, 140], [112, 148], [170, 140], [180, 150], [214, 152], [246, 142], [300, 144], [330, 150], [356, 130], [364, 146]].map(([x, y]) => `<rect x="${x}" y="${y}" width="4" height="6"/>`).join('')}</g>
@@ -140,13 +166,13 @@ const HERO = `<svg viewBox="0 0 400 210" preserveAspectRatio="xMidYMax slice" ar
 function rank() {
   const key = S.rank || 'alle', val = (u) => (key === 'alle' ? u.won : u.g?.[key] || 0), l = [...S.lobby.users].sort((a, b) => val(b) - val(a) || b.played - a.played).slice(0, 8);
   return h('section', {}, h('h2', {}, 'Rangliste'), h('div', { class: 'chipsel' }, [['alle', 'Alle'], ...Object.entries(META).map(([k, m]) => [k, m.name])].map(([k, n]) => h('button', { 'aria-pressed': String(k === key), onclick: () => { S.rank = k; fx('tap'); refresh(); } }, n))),
-    h('ol', { class: 'list ranks' }, l.map((u, i) => h('li', {}, h('span', { class: 'pl p' + (i + 1) }, i + 1), face(u, 38), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `Level ${level(u).l}`)), h('b', {}, `${val(u)} ${val(u) === 1 ? 'Sieg' : 'Siege'}`)))));
+    h('ol', { class: 'list ranks' }, l.map((u, i) => h('li', { onclick: () => profilOf(u.id) }, h('span', { class: 'pl p' + (i + 1) }, i + 1), face(u, 38), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `Level ${level(u).l}`)), h('b', {}, `${val(u)} ${val(u) === 1 ? 'Sieg' : 'Siege'}`)))));
 }
 function hof() {
   const invs = S.lobby.invites || [], rooms = S.lobby.rooms.filter((r) => !invs.some((i) => i.id === r.id)), on = S.lobby.users.filter((u) => u.online && u.id !== S.me);
   const me = user(S.me), lv = level(me), owes = S.lobby.plan.filter((p) => p.to === S.me);
   return h('div', {},
-    h('div', { class: 'hero' }, h('div', { class: 'scene', svg: HERO }), h('div', { class: 'me' }, h('div', { class: 'ring', style: `--v:${lv.r / lv.need}` }, face(me, 56)), h('div', { class: 'grow' }, h('b', {}, me.name), h('span', {}, `Level ${lv.l}`), h('div', { class: 'bar' }, h('i', { style: `width:${(lv.r / lv.need) * 100}%` })), h('span', {}, `Noch ${lv.need - lv.r} Punkte bis Level ${lv.l + 1}`)))),
+    h('div', { class: 'hero' }, h('div', { class: 'scene', svg: HERO }), h('button', { class: 'me', onclick: () => go('profil') }, h('div', { class: 'ring', style: `--v:${lv.r / lv.need}` }, face(me, 56)), h('div', { class: 'grow' }, h('b', {}, me.name), h('span', {}, `Level ${lv.l}`), h('div', { class: 'bar' }, h('i', { style: `width:${(lv.r / lv.need) * 100}%` })), h('span', {}, `Noch ${lv.need - lv.r} Punkte bis Level ${lv.l + 1}`)))),
     owes.length > 0 && h('button', { class: 'owes', onclick: () => go('kasse') }, h('div', { class: 'faces' }, owes.slice(0, 3).map((p) => face(user(p.from), 34))), h('div', { class: 'grow' }, h('b', {}, 'Schulden dir noch Geld'), h('small', {}, owes.map((p) => `${user(p.from).name} ${euroShort(p.cents)}`).join(', ')))),
     S.temp && h('p', { class: 'warn tempw' }, 'Noch ohne festen Speicher: Konten und Kasse gehen verloren, wenn der Server neu startet.'),
     S.invitee && h('div', { class: 'inviting' }, face(user(S.invitee), 34), h('b', { class: 'grow' }, `Such ein Spiel für dich und ${user(S.invitee).name} aus`), h('button', { class: 'sec sm', onclick: () => { S.invitee = null; refresh(); } }, 'Abbrechen')),
@@ -154,14 +180,12 @@ function hof() {
     !ARTIFACT && installCard(),
     rooms.length > 0 && h('section', {}, h('h2', {}, 'Offene Tische'), h('ul', { class: 'list' }, rooms.map((r) => {
       const m = META[r.game], full = r.seats.length >= r.max, can = r.state === 'wait' && !full;
-      return h('li', { class: 'table', style: `--c:${m.bg}` }, h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34))),
-        h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`)),
-        can ? h('button', { class: 'pri sm', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen') : h('span', { class: 'mut' }, r.state === 'play' ? 'läuft' : 'voll'));
+      return h('li', { class: 'table', style: `--c:${m.bg}` }, h('span', { class: 'sart', style: `background:${m.bg}` }, h('span', { svg: m.art })), h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`), h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34)), Array.from({ length: Math.max(0, r.max - r.seats.length) }, () => h('span', { class: 'leer' })))),
+        can ? h('button', { class: 'pri sm los', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen') : h('span', { class: 'mut' }, r.state === 'play' ? 'läuft' : 'voll'));
     }))),
-    h('section', {}, h('h2', {}, 'Was spielen wir?'), h('div', { class: 'grid' }, Object.entries(META).map(([k, m]) =>
-      h('button', { class: 'tile', style: `background:${m.bg};color:${m.fg}`, onclick: () => sheet(k) }, h('span', { class: 'art', svg: m.art }), h('span', { class: 'lab' }, h('b', {}, m.name), h('small', {}, `${m.players} Spieler`)))))),
+    games(),
     rank(),
-    h('section', {}, h('h2', {}, 'Gerade da'), on.length ? h('div', { class: 'who' }, on.map((u) => h('div', {}, face(u, 46), h('small', {}, u.name)))) : h('p', { class: 'mut' }, 'Noch keiner da.'),
+    h('section', {}, h('h2', {}, 'Gerade da'), on.length ? h('div', { class: 'who' }, on.map((u) => h('button', { onclick: () => profilOf(u.id) }, face(u, 46), h('small', {}, u.name)))) : h('p', { class: 'mut' }, 'Noch keiner da.'),
       ARTIFACT ? invite() : h('button', { class: 'sec', onclick: friendLink }, 'Freunde einladen')));
 }
 const tableText = (r) => { const m = META[r.game]; return `${m.name}, ${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`; };
@@ -181,7 +205,7 @@ function freunde() {
     inn.length > 0 && h('section', {}, h('h2', {}, 'Wollen dich adden'), inn.map((w) => h('div', { class: 'pay' }, face(user(w.from), 40), h('b', { class: 'grow' }, user(w.from).name), h('button', { class: 'pri sm', onclick: () => send({ t: 'fans', uid: w.from, ok: true }) }, 'Annehmen'), h('button', { class: 'sec sm', onclick: () => send({ t: 'fans', uid: w.from, ok: false }) }, 'Ablehnen')))),
     h('section', {}, h('h2', {}, 'Freund adden'), h('form', { class: 'addf', onsubmit: (e) => { e.preventDefault(); if (addInp.value.trim()) { send({ t: 'fadd', name: addInp.value }); addInp.value = ''; addInp.blur(); } } }, addInp, h('button', { class: 'pri sm' }, 'Adden')),
       h('p', { class: 'mut' }, 'Noch kein Konto? Schick deinen Link. Wer sich darüber anmeldet, ist gleich mit dir befreundet.'), h('button', { class: 'sec', onclick: friendLink }, 'Meinen Link schicken')),
-    h('section', {}, h('h2', {}, list.length ? `Deine Freunde (${list.length})` : 'Deine Freunde'), !list.length && h('p', { class: 'mut' }, 'Hier stehen deine Freunde, sobald ihr euch geaddet habt.'), list.map((u) => h('div', { class: 'pay' }, h('span', { class: 'dotted' + (u.online ? ' on' : '') }, face(u, 44)), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `${u.online ? 'online' : 'nicht da'}, Level ${level(u).l}`)),
+    h('section', {}, h('h2', {}, list.length ? `Deine Freunde (${list.length})` : 'Deine Freunde'), !list.length && h('p', { class: 'mut' }, 'Hier stehen deine Freunde, sobald ihr euch geaddet habt.'), list.map((u) => h('div', { class: 'pay' }, h('button', { class: 'dotted' + (u.online ? ' on' : ''), 'aria-label': `Profil von ${u.name}`, onclick: () => profilOf(u.id) }, face(u, 44)), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `${u.online ? 'online' : 'nicht da'}, Level ${level(u).l}`)),
       h('button', { class: 'pri sm', onclick: () => { S.invitee = u.id; go('hof'); document.getElementById('main').scrollTop = 0; scrollTo(0, 0); } }, 'Einladen'), sure('Entfernen', () => send({ t: 'fdel', uid: u.id }))))),
     out.length > 0 && h('section', {}, h('h2', {}, 'Wartet auf Antwort'), out.map((w) => h('div', { class: 'pay' }, face(user(w.to), 40), h('b', { class: 'grow' }, user(w.to).name), h('button', { class: 'sec sm', onclick: () => send({ t: 'fdel', uid: w.to }) }, 'Zurückziehen')))));
 }
@@ -384,8 +408,8 @@ function profil() {
   const me = user(S.me); let color = me.color, who = fig(me);
   const limit = h('input', { inputmode: 'decimal', placeholder: 'z. B. 10', value: +mem.limit ? String(mem.limit / 100).replace('.', ',') : '', onchange: () => { const v = Math.round(parseFloat(limit.value.replace(',', '.')) * 100); if (v > 0) { mem.limit = v; toast(`Limit: ${euro(v)} pro Abend`); } else { delete mem.limit; limit.value = ''; toast('Kein eigenes Limit'); } } });
   const sw = (k, l, s) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: prefs[k], onchange: (e) => { setPref(k, e.target.checked); if (e.target.checked) fx('sink'); } }), h('span', {}, l, s && h('small', {}, s)));
-  return h('div', {}, h('div', { class: 'who1' }, h('h1', {}, me.name), h('p', { class: 'mut' }, `Level ${level(me).l}, ${me.won} von ${me.played} Spielen gewonnen`), h('div', { class: 'wins' }, Object.entries(META).map(([k, m]) => h('div', { style: `background:${m.bg};color:${m.fg}` }, h('b', {}, me.g?.[k] || 0), h('span', {}, m.name))))),
-    h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('button', { class: 'pri' }, 'Speichern')),
+  return h('div', {}, banner(me), stats(me),
+    h('details', { class: 'aussehen' }, h('summary', {}, 'Aussehen ändern'), h('form', { onsubmit: (e) => { e.preventDefault(); send({ t: 'profile', color, fig: who }); } }, charPick(who, color, (f, c) => { who = f; color = c; }), h('button', { class: 'pri' }, 'Speichern'))),
     h('label', { class: 'field' }, h('span', {}, 'Mein Limit pro Abend'), limit, h('small', {}, 'So viel willst du an einem Abend höchstens verlieren. Leer heißt kein eigenes Limit. Gilt nur auf diesem Gerät.')),
     sw('sound', 'Ton'), sw('buzz', 'Vibration', 'Auf iPhones je nach Version nur schwach oder gar nicht'),
     !ARTIFACT && installCard(true), !ARTIFACT && h('p', { class: 'mut' }, S.temp ? 'Speicher: nur vorübergehend. Konten und Kasse gehen bei einem Neustart verloren.' : 'Speicher: dauerhaft'),

@@ -29,11 +29,11 @@ test('Golf: jede Bahn ist lösbar, Ball bleibt immer im Feld', async () => {
   const n = Math.max(1, Math.min(4, os.availableParallelism())), got = [];
   await Promise.all(Array.from({ length: n }, (_, k) => new Promise((ok, no) => {
     const w = new Worker(new URL('./bahnen.mjs', import.meta.url), { workerData: LEVELS.map((_, i) => i).filter((i) => i % n === k) });
-    w.on('message', (m) => { got[m.li] = m.solved; }); w.on('error', no); w.on('exit', ok);
+    w.on('message', (m) => { got[m.li] = m; }); w.on('error', no); w.on('exit', ok);
   })));
-  LEVELS.forEach((l, i) => console.log(`  Bahn ${i + 1} ${l.name} (${l.diff}): Par ${l.par}, Suche ${got[i]}`));
-  LEVELS.forEach((l, i) => assert.ok(got[i] && got[i] <= l.par, l.name));
-  for (const d of ['leicht', 'mittel', 'schwer']) assert.equal(LEVELS.filter((l) => l.diff === d).length, 17);
+  LEVELS.forEach((l, i) => console.log(`  Bahn ${i + 1} ${l.name}: Par ${l.par}, Suche ${got[i].solved}, Mensch ${got[i].schnitt.toFixed(1)}, drin ${Math.round(got[i].rein * 100)} %`));
+  LEVELS.forEach((l, i) => { assert.ok(got[i].solved && got[i].solved <= l.par, l.name); assert.ok(got[i].rein >= 0.85 && got[i].schnitt <= 5.5, `${l.name}: zu schwer`); });
+  const m = got.reduce((a, q) => a + q.schnitt, 0) / got.length; console.log('  Schläge im Schnitt', m.toFixed(2)); assert.ok(m < 3.5); assert.equal(MAX_STROKES, 8);
 });
 test('Tischfußball: Bots spielen, Tore fallen, nichts verlässt das Feld, Rechnung ist wiederholbar', () => {
   const score = [0, 0], names = Object.keys(K.FORMS); let longest = 0, shots = 0;

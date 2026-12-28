@@ -83,8 +83,8 @@ test('Blech: jede Runde endet, Rechnung wiederholbar, Schwerkraft, Waffen und Ki
 });
 test('Klassen: Partien kommen zu genau einem Ergebnis', async () => {
   const ends = [], o = (x) => ({ bot: -1, first: 0, emit() {}, finish: (r) => ends.push(r), ...x });
-  const b = new Bowling(o({ mode: 'drei', n: 2 }));
-  for (const i of [0, 1]) for (let k = 0; k < 9; k++) { b.p[i].busy = 0; b.input(i, { k: 'roll', x: i ? 20 : 100, a: i ? -100 : 4, v: 700, s: 0 }); }
+  const b = new Bowling(o({ mode: 'fuenf', n: 2 }));
+  for (const i of [0, 1]) for (let k = 0; k < 14; k++) { b.p[i].busy = 0; b.input(i, { k: 'roll', x: i ? 20 : 100, a: i ? -100 : 4, v: 700, s: 0 }); }
   for (const x of b.p) { assert.ok(x.done); x.busy = 0; }
   const r = new Rampe(o({ mode: 'eins-mit', n: 3 }));
   for (let i = 0; i < 3; i++) for (let k = 0; k < 9; k++) { r.p[i].busy = 0; r.input(i, { k: 'roll', a: 0, p: i === 2 ? 0 : 596 }); }
@@ -152,8 +152,9 @@ test('Minigolf: wegschießen, Platz besetzt heißt zurück zum Abschlag, sonst z
   const far = GG.runWorld(l, [{ x: 40, y: 500, on: true }, foe, { x: 180, y: 420, on: false }], 0, 0, -200, 0); assert.deepEqual([far.balls[1].x, far.balls[1].y], [180, 290]); assert.equal(far.balls[2], null);
 });
 test('Minigolf: reihum, Strafschlag, Zeit um, Punkte pro Loch', async () => {
-  for (const [m, n] of [['3-leicht', 3], ['5-mittel', 5], ['5-schwer', 5]]) { const { g } = mk(Golf, { mode: m }); assert.equal(new Set(g.holes).size, n); assert.ok(g.holes.every((i) => GG.LEVELS[i].diff === m.split('-')[1])); g.stop(); }
-  const { ev, res, g } = mk(Golf, { mode: '3-leicht', n: 3 }); clearTimeout(g.timer); g.busy = 0;
+  assert.deepEqual(Object.keys(GG.GOLF_MODES), ['3', '5']);
+  for (const [m, n] of [['3', 3], ['5', 5]]) { const { g } = mk(Golf, { mode: m }); assert.equal(new Set(g.holes).size, n); g.stop(); }
+  const { ev, res, g } = mk(Golf, { mode: '3', n: 3 }); clearTimeout(g.timer); g.busy = 0;
   assert.equal(g.turn, 0); g.input(1, { k: 'shot', vx: 0, vy: -200 }); assert.equal(ev.length, 0);
   g.input(0, { k: 'shot', vx: 9999, vy: 0 }); assert.equal(ev.length, 0);
   g.input(0, { k: 'shot', vx: 0, vy: -60, tick: 3 }); assert.equal(g.turn, 1); assert.equal(g.balls[0].strokes, 1); assert.ok(g.balls[0].on);
@@ -303,15 +304,17 @@ test('Wiehberg: Züge, Gehalt, Extrawurf, Gefängnis, Tauschfeld, Schulden, Plei
 
 import * as KK from '../shared/kicker.js';
 import { throwMs } from '../shared/rampe.js';
-test('Minigolf: nur mit richtiger Kraft ins Loch, am Rand wird es enger, auf Schwer am engsten', () => {
-  const bahn = (diff) => ({ diff, tee: [180, 550], hole: [180, 300], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]] });
-  const rein = (diff, off) => { let n = 0; for (let v = 100; v <= 600; v += 5) if (GG.runShot(bahn(diff), 180 + off, 400, 0, -v, 0).sunk) n++; return n; };
-  for (const d of ['leicht', 'mittel', 'schwer']) {
-    assert.ok(GG.runShot(bahn(d), 180, 400, 0, -200, 0).sunk);
-    const s = GG.runShot(bahn(d), 180, 400, 0, -600, 0); assert.ok(!s.sunk && s.n > 100, 'zu fest rollt drüber');
-    assert.ok(rein(d, 11) < rein(d, 0) && rein(d, 11) > 0, `${d}: Rand ${rein(d, 11)}, Mitte ${rein(d, 0)}`); assert.equal(rein(d, 16), 0);
-  }
-  assert.ok(rein('schwer', 0) < rein('mittel', 0) && rein('mittel', 0) < rein('leicht', 0));
+test('Minigolf: nur mit richtiger Kraft ins Loch, am Rand wird es enger, jedes von zwei Löchern zählt', () => {
+  const l = { tee: [180, 550], hole: [180, 300], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], segs: [[0, 0, 360, 0], [360, 0, 360, 600], [360, 600, 0, 600], [0, 600, 0, 0]] };
+  const rein = (off, b = l) => { let n = 0; for (let v = 100; v <= 600; v += 5) if (GG.runShot(b, 180 + off, 400, 0, -v, 0).sunk) n++; return n; };
+  assert.ok(GG.runShot(l, 180, 400, 0, -200, 0).sunk); const s = GG.runShot(l, 180, 400, 0, -600, 0); assert.ok(!s.sunk && s.n > 100, 'zu fest rollt drüber');
+  assert.ok(rein(11) < rein(0) && rein(11) > 0); assert.equal(rein(16), 0);
+  const zwei = { ...l, holes: [[180, 300], [280, 300]] }; assert.ok(rein(0, zwei) > 0 && rein(100, zwei) > 0); assert.equal(rein(100), 0);
+});
+test('Minigolf: Figuren stehen im Weg, neben der Insel ist Wasser, der Schlammring bremst nur auf dem Ring', () => {
+  const z = GG.LEVELS.find((l) => l.frei), s = GG.runShot(z, z.tee[0], z.tee[1], 600, 0, 0); assert.ok(s.water && s.reset);
+  const l = { tee: [180, 550], hole: [20, 20], outline: [[0, 0], [360, 0], [360, 600], [0, 600]], segs: [], figs: [{ k: 'zwerg', x: 180, y: 300, r: 9 }] }; assert.ok(GG.runShot(l, 180, 400, 0, -300, 0).y > 315, 'prallt ab');
+  const g = { x: 100, y: 100, r: 50, i: 40 }; assert.ok(GG.inZone(g, 145, 100) && !GG.inZone(g, 100, 100) && !GG.inZone(g, 160, 100)); const o = { x: 100, y: 100, r: 50, ry: 20 }; assert.ok(GG.inZone(o, 145, 100) && !GG.inZone(o, 100, 130));
 });
 test('Tischfußball: Tor erst ganz hinter der Linie, Pfosten wirft zurück', () => {
   const weg = [[40, 500], [100, 500], [240, 500], [300, 500], [170, 120], [30, 300], [70, 300], [270, 300], [310, 300], [310, 250]];
@@ -361,22 +364,21 @@ test('Zielen: Geschossen wird genau das, was zuletzt zu sehen war, und die Vorsc
 test('Minigolf: Auf Pfeilfeldern bleibt kein Ball liegen, an der Wand führt ein zweiter Streifen heraus', () => {
   const on = (z, x, y) => x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h; let s = 11, n = 0, lang = 0; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (const l of GG.LEVELS) { const Z = [...(l.slopes || []), ...(l.boosts || [])]; for (const z of Z) for (let i = 0; i < 90; i++) {
-    const x = z.x + rnd() * z.w, y = z.y + rnd() * z.h; if (!GG.inPoly(l.outline, x, y) || (l.blocks || []).some((b) => GG.inPoly(b, x, y))) continue;
+    const x = z.x + rnd() * z.w, y = z.y + rnd() * z.h; if (!GG.imGruen(l, x, y) || l.figs.some((f) => Math.hypot(x - f.x, y - f.y) < f.r + 7) || (l.blocks || []).some((b) => GG.inPoly(b, x, y))) continue;
     const v = i % 3 ? rnd() * 300 : 0, w = rnd() * 6.283, q = GG.newShot(x, y, Math.cos(w) * v, Math.sin(w) * v, i * 13); while (!q.over) GG.stepShot(l, q); n++;
     if (q.n >= 2400) { lang++; continue; } if (!q.sunk && !q.reset) assert.ok(!Z.some((k) => on(k, q.x, q.y)), `${l.name}: liegt auf dem Feld ${q.x | 0},${q.y | 0}`);
   } }
-  const w = GG.LEVELS.find((l) => l.name === 'Wäscheleine'), q = GG.newShot(200, 70, 0, 0, 0); while (!q.over) GG.stepShot(w, q); assert.ok(q.x > 260 && q.y > 150, `erst nach rechts, dann herunter: ${q.x | 0},${q.y | 0}`);
   console.log('  Bälle auf Pfeilfeldern', n, 'bis zum Zeitlimit', lang); assert.ok(n > 1500 && lang < n * 0.01);
 });
-test('Minigolf: jede Runde hat lange Bahnen, höchstens so viele Schläge wie erlaubt', () => {
-  for (const [m, k] of [['3-leicht', 1], ['3-mittel', 1], ['3-schwer', 2], ['5-leicht', 2], ['5-mittel', 2], ['5-schwer', 3]]) for (let i = 0; i < 30; i++) { const { g } = mk(Golf, { mode: m }); assert.equal(g.holes.length, +m[0]); assert.equal(new Set(g.holes).size, +m[0]); assert.equal(g.holes.filter((h) => GG.LEVELS[h].long).length, k, m); g.stop(); clearTimeout(g.adv); }
-  for (const l of GG.LEVELS) { assert.ok(l.max >= l.par + 4 && l.max <= GG.MAX_STROKES, l.name); assert.ok(GG.inPoly(l.outline, ...l.tee) && GG.inPoly(l.outline, ...l.hole), l.name); assert.ok(l.outline.every(([x, y]) => x > 12 && x < l.w - 12 && y > 12 && y < l.h - 12), l.name + ' ragt heraus'); }
-  const { g, ev } = mk(Golf, { mode: '3-schwer', n: 1 }); while (g.balls[0].strokes < g.level.max) { clearTimeout(g.timer); g.skip(); } assert.ok(g.balls[0].done && ev.length === g.level.max); g.stop(); clearTimeout(g.adv);
+test('Minigolf: zufällige Bahnen ohne schnelle Wiederholung, alle Löcher frei, höchstens acht Schläge', () => {
+  let alt = []; const da = new Set(); for (let i = 0; i < 60; i++) { const m = i % 2 ? '5' : '3', { g } = mk(Golf, { mode: m }); assert.equal(new Set(g.holes).size, +m); assert.ok(!g.holes.some((h) => alt.includes(h))); alt = g.holes; g.holes.forEach((h) => da.add(h)); g.stop(); clearTimeout(g.adv); } assert.equal(da.size, GG.LEVELS.length);
+  for (const l of GG.LEVELS) { assert.equal(l.max, 8); for (const p of [l.tee, ...l.holes]) assert.ok(GG.imGruen(l, ...p) && !l.blocks.some((b) => GG.inPoly(b, ...p)) && !(l.water || []).some((z) => GG.inZone(z, ...p)) && l.figs.every((f) => Math.hypot(f.x - p[0], f.y - p[1]) > f.r + 12), l.name); assert.ok([l.outline, ...(l.plates || [])].flat().every(([x, y]) => x > 12 && x < GG.GW - 12 && y > 12 && y < GG.GH - 12), l.name + ' ragt heraus'); }
+  const { g, ev } = mk(Golf, { mode: '3', n: 1 }); while (g.balls[0].strokes < g.level.max) { clearTimeout(g.timer); g.skip(); } assert.ok(g.balls[0].done && ev.length === g.level.max); g.stop(); clearTimeout(g.adv);
 });
 test('Regeln wie bei Plato: Ludo ein Korken je Feld, Minigolf Punkt für den Ersten, Rampe ohne Bonus', () => {
   const E = L.LUDO_MODES['einzeln-lang-stern'], H = [-1, -1, -1, -1];
   assert.equal(L.step(E, [[3, 8, -1, -1], H], 0, 0, 0, 5), null); assert.equal(L.step(E, [[0, -1, -1, -1], H], 0, 0, 1, 6), null, 'Start belegt'); assert.equal(L.step(E, [[35, 37, -1, -1], H], 0, 0, 0, 2), null); assert.equal(L.step(E, [[37, 38, -1, -1], H], 0, 0, 0, 1).to, 38);
-  const { g, ev } = mk(Golf, { mode: '3-leicht', n: 3 }), hole = g.hi; clearTimeout(g.timer); const l = g.level, [hx, hy] = l.hole;
+  const { g, ev } = mk(Golf, { mode: '3', n: 3 }), hole = g.hi; clearTimeout(g.timer); const l = g.level, [hx, hy] = l.hole;
   g.balls[0].x = hx; g.balls[0].y = hy + 22; g.balls[0].on = true; let v = 0; for (let q = 40; q < 300 && !v; q += 5) if (GG.runWorld(l, [{ x: hx, y: hy + 22, on: true }], 0, 0, -q, 0).balls[0].sunk) v = q;
   assert.ok(v); g.busy = 0; g.input(0, { k: 'shot', vx: 0, vy: -v, tick: 0 }); assert.equal(g.turn, -1, 'Loch vorbei'); assert.deepEqual(g.pts, [1, 0, 0]); clearTimeout(g.adv); g.card(); assert.equal(ev.at(-1).win, 0); clearTimeout(g.adv); g.nextHole(); assert.equal(g.hi, hole + 1); assert.equal(g.lead, -1); g.stop(); clearTimeout(g.adv);
   const r = new Rampe({ mode: 'eins-ohne', n: 1, bot: -1, first: 0, emit(d) { r0 = d; }, finish() {} }); let r0; r.input(0, { k: 'roll', a: 0, p: 593 }); assert.deepEqual(r0.d.bon, []); r.stop();

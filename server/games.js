@@ -78,13 +78,12 @@ export class Vier {
 
 // Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Wer zuerst einlocht, bekommt den Punkt und das Loch ist vorbei, wie bei Plato. Allein zählen die Schläge.
 export class Golf {
-  static modes = G.GOLF_MODES; static min = 2; static max = 4; static solo = true;
+  static zuletzt = []; static modes = G.GOLF_MODES; static min = 2; static max = 4; static solo = true;
   constructor(o) {
     Object.assign(this, o);
-    const m = G.GOLF_MODES[this.mode], all = G.LEVELS.map((_, i) => i).filter((i) => G.LEVELS[i].diff === m.diff);
-    for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
-    const long = all.filter((i) => G.LEVELS[i].long), short = all.filter((i) => !G.LEVELS[i].long), k = (m.holes > 3 ? 2 : 1) + (m.diff === 'schwer'); // warm werden, dann lang und kurz im Wechsel, zum Schluss eine lange Bahn
-    this.holes = []; for (let q = 0; q < m.holes; q++) this.holes.push((m.holes - 1 - q) % 2 === 0 && this.holes.filter((i) => G.LEVELS[i].long).length < k && q > 0 || m.holes - q <= k - this.holes.filter((i) => G.LEVELS[i].long).length ? long.pop() : short.pop());
+    // Zufällige Bahnen ohne Wiederholung; was zuletzt dran war, kommt erst wieder, wenn die anderen durch sind
+    const m = G.GOLF_MODES[this.mode], alt = Golf.zuletzt, all = G.LEVELS.map((_, i) => i).map((i) => [alt.indexOf(i) + Math.random(), i]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
+    this.holes = all.slice(0, m.holes); Golf.zuletzt = [...alt.filter((i) => !this.holes.includes(i)), ...this.holes].slice(-10);
     this.scores = Array.from({ length: this.n }, () => []);
     this.pts = Array(this.n).fill(0); this.quick = Array(this.n).fill(0); // Schläge an gewonnenen Löchern, zählt bei Gleichstand
     this.out = Array(this.n).fill(false);

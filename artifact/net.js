@@ -61,13 +61,13 @@ export function openSocket() {
   function lobby() {
     const b = balances(), on = new Set(peers().map(pid)); on.add(uid);
     const st = {};
-    for (const [, m] of matches()) for (const u of m.uids) { const s = (st[u] ||= [0, 0, {}]); s[0]++; if (m.winners.length < m.uids.length && m.winners.includes(u)) { s[1]++; if (Object.hasOwn(GAMES, m.game)) s[2][m.game] = (s[2][m.game] || 0) + 1; } }
+    for (const [, m] of matches()) for (const u of m.uids) { const s = (st[u] ||= [0, 0, {}, {}]); s[0]++; if (Object.hasOwn(GAMES, m.game)) s[3][m.game] = (s[3][m.game] || 0) + 1; if (m.winners.length < m.uids.length && m.winners.includes(u)) { s[1]++; if (Object.hasOwn(GAMES, m.game)) s[2][m.game] = (s[2][m.game] || 0) + 1; } }
     const rooms = [];
     for (const p of peers()) { const t = p.presence.table; if (!p.sameTab && t && GAMES[t.game]?.modes[t.mode] && Array.isArray(t.seats) && Number.isInteger(t.stake)) rooms.push({ ...t, seats: t.seats.slice(0, 4) }); }
     if (T && !T.solo) rooms.push(pub());
     const all = entries(), pl = new Debts(all).list(pays(false)), day = tonight(all), led = all.slice(-40).reverse();
     return { t: 'lobby', plan: pl, pending: pays(false), asks: Object.keys(D.asks).filter((u) => D.asks[u].on && pl.some((p) => p.to === u)), ledger: led, rooms,
-      users: Object.keys(D.players).map((id) => ({ id, ...player(id), online: on.has(id), balance: b[id] || 0, today: day[id] || 0, played: st[id]?.[0] || 0, won: st[id]?.[1] || 0, g: st[id]?.[2] || {} })) };
+      users: Object.keys(D.players).map((id) => ({ id, ...player(id), online: on.has(id), balance: b[id] || 0, today: day[id] || 0, played: st[id]?.[0] || 0, won: st[id]?.[1] || 0, g: st[id]?.[2] || {}, p: st[id]?.[3] || {} })) };
   }
   let lt = null;
   const pushLobby = () => { if (ready) lt ??= setTimeout(() => { lt = null; out(lobby()); }, 60); };

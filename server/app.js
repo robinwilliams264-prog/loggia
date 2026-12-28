@@ -66,7 +66,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     const r0 = roomOf(me); if (r0?.uids) for (const u of r0.uids) if (users[u]) known.add(u);
     return {
       t: 'lobby', friends: [...friends], wants, invites: mine.filter((r) => r.state === 'wait' && r.inv.has(me) && r.seats.length < GAMES[r.game].max).map((r) => ({ id: r.id, from: r.inv.get(me) })),
-      users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', played: u.played, won: u.won, g: u.g || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
+      users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', played: u.played, won: u.won, g: u.g || {}, p: u.p || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
       rooms: mine.map(pub), plan: pl, pending: pend, asks: Object.keys(db.d.asks).filter((u) => known.has(u)), ledger: led,
     };
   }
@@ -173,7 +173,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
         db.book({ type: 'match', game: r.game, mode: r.mode, stake: r.stake, winners, deltas });
       }
       const draw = winners.length === r.uids.length;
-      for (const u of r.uids) { users[u].played++; if (!draw && winners.includes(u)) { users[u].won++; (users[u].g ||= {})[r.game] = (users[u].g[r.game] || 0) + 1; } }
+      for (const u of r.uids) { users[u].played++; (users[u].p ||= {})[r.game] = (users[u].p[r.game] || 0) + 1; if (!draw && winners.includes(u)) { users[u].won++; (users[u].g ||= {})[r.game] = (users[u].g[r.game] || 0) + 1; } }
       db.save();
     }
     const msg = { t: 'end', game: r.game, solo: r.solo, stake: r.stake, uids: r.uids, winners, winSeats: res.winners, scores: res.scores, reason: res.reason, cancelled: !!res.cancelled, deltas };
