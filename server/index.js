@@ -8,8 +8,10 @@ import { openCloud } from './cloud.js';
 const file = path.join(process.env.DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'), 'loggia.json');
 
 let cloud = null;
-if (process.env.DATABASE_URL) {
-  try { cloud = await openCloud(process.env.DATABASE_URL.trim()); } catch (e) { console.error('Die Datenbank ist nicht erreichbar. Stimmt DATABASE_URL?', e.code || e.message); process.exit(1); } // nie mit leerem Stand starten
+const dbUrl = (process.env.DATABASE_URL || '').match(/postgres(?:ql)?:\/\/[^\s'"]+/)?.[0]; // auch wenn der ganze psql-Befehl hineinkopiert wurde
+if (process.env.DATABASE_URL?.trim() && !dbUrl) { console.error('DATABASE_URL muss mit postgresql:// anfangen.'); process.exit(1); }
+if (dbUrl) {
+  try { cloud = await openCloud(dbUrl); } catch (e) { console.error('Die Datenbank ist nicht erreichbar. Stimmt DATABASE_URL?', e.code || e.message); process.exit(1); } // nie mit leerem Stand starten
 }
 
 if (process.argv[2] === 'neue-pin') { // node server/index.js neue-pin <Name> <PIN>  (Server vorher stoppen)

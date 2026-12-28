@@ -43,7 +43,7 @@ const on = {
   clock,
   pong(m) { const rtt = performance.now() - m.c; if (rtt < bestRtt + 8) { bestRtt = Math.min(bestRtt, rtt); offset = m.s + rtt / 2 - Date.now(); } else bestRtt += 1; },
   noauth() { S.token = null; delete mem.token; S.me = null; renderAll(); },
-  authed(m) { S.me = m.me; S.code = m.code; S.limits = m.limits; S.online = m.online !== false; S.key = m.key; S.temp = m.temp; friendWish(); if (m.token) { S.token = m.token; mem.token = m.token; } },
+  authed(m) { S.me = m.me; S.code = m.code; S.limits = m.limits; S.online = m.online !== false; S.key = m.key; S.temp = m.temp; friendWish(); if (m.token) { S.token = m.token; mem.token = m.token; if (S.name) mem.name = S.name; } },
   lobby(m) { const first = !S.lobby; S.lobby = m; if (first) { renderAll(); joinWish(); } else refresh(); },
   invite(m) { fx('win', 0.5); if (S.game || S.room) toast(`${user(m.from).name} lädt dich zu ${META[m.room.game].name} ein`); else invited(m); },
   chatlog(m) { S.chat = m.list; },
@@ -74,14 +74,14 @@ const on = {
 let mode = null;
 function gate() {
   if (ARTIFACT) mode = 'register';
-  mode ??= S.code || (!mem.name && !installed) ? 'register' : 'login';
+  mode ??= !mem.name && (S.code || !installed) ? 'register' : 'login'; // wer hier schon ein Konto hatte, meldet sich nur an
   const reg = mode === 'register', colors = Object.keys(COLORS); let color = colors[Math.floor(Math.random() * colors.length)], who = FIG_KEYS[Math.floor(Math.random() * FIG_KEYS.length)];
   const f = h('form', { onsubmit: (e) => {
-    e.preventDefault(); const d = Object.fromEntries(new FormData(f)); mem.name = d.name; e.submitter && (e.submitter.disabled = true);
+    e.preventDefault(); const d = Object.fromEntries(new FormData(f)); S.name = d.name; e.submitter && (e.submitter.disabled = true);
     send(reg ? { t: 'register', ...d, color, fig: who, adult: d.adult === 'on' } : { t: 'login', ...d });
   } },
-  field('Name', { name: 'name', required: true, minlength: 2, maxlength: 16, autocomplete: 'username', value: reg ? '' : mem.name || '' }),
-  !ARTIFACT && field('PIN', { name: 'pin', type: 'password', required: true, minlength: 4, maxlength: 64, autocomplete: reg ? 'new-password' : 'current-password' }, reg ? 'Mindestens 4 Zeichen. Damit meldest du dich auf anderen Geräten an.' : null),
+  field('Name', { name: 'name', required: true, minlength: 2, maxlength: 16, autocomplete: 'username', value: S.name || mem.name || '' }),
+  !ARTIFACT && field('PIN', { name: 'pin', type: 'password', required: true, minlength: 4, maxlength: 64, autocomplete: reg ? 'new-password' : 'current-password' }, reg ? 'Mindestens 4 Zeichen. Merk sie dir: Mit Name und PIN kommst du immer wieder in dein Konto.' : null),
   reg && !ARTIFACT && field('Einladungscode', { name: 'code', required: true, autocomplete: 'off', autocapitalize: 'none', value: S.code || '' }, 'Steht im Einladungslink deiner Freunde.'),
   reg && charPick(who, color, (f, c) => { who = f; color = c; }),
   reg && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'adult', required: true }), h('span', {}, 'Ich bin mindestens 18')),

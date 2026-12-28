@@ -82,7 +82,10 @@ test('Anmeldung: Code, PIN, Token, Sperre, keine Dateien außerhalb', async () =
     await a.wait('lobby');
     assert.ok(!JSON.stringify([a.last('lobby'), app.db.d]).includes('EvaTest')); // PayPal wird nirgends gespeichert
     assert.ok(!JSON.stringify(a.log).includes('"salt"'));
-    assert.match((await x.ask({ t: 'register', name: 'eva', pin: '1234', code: 'hof', adult: true }, 'err')).msg, /schon/);
+    assert.match((await x.ask({ t: 'register', name: 'eva', pin: '9999', code: 'hof', adult: true }, 'err')).msg, /schon/);
+    const w = client(port); await w.ready; // Registrieren mit vorhandenem Namen und richtiger PIN führt ins alte Konto
+    assert.equal((await w.ask({ t: 'register', name: 'eva', pin: '1234', code: 'hof', adult: true }, 'authed')).me, a.id);
+    assert.equal(Object.keys(app.db.d.users).length, 1);
     const y = client(port); await y.ready;
     assert.equal((await y.ask({ t: 'auth', token: a.token }, 'authed')).me, a.id);
     for (let i = 0; i < 6; i++) await x.ask({ t: 'login', name: 'Eva', pin: 'nope' }, 'err');

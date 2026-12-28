@@ -237,7 +237,12 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
       const name = String(m.name ?? '').replace(/\s+/g, ' ').trim(), pin = String(m.pin ?? '');
       if (name.length < 2 || name.length > 16) throw 'Dein Name braucht 2 bis 16 Zeichen';
       if (pin.length < 4 || pin.length > 64) throw 'Die PIN braucht mindestens 4 Zeichen';
-      if (db.byName(name)) throw 'Den Namen gibt es schon';
+      const da = db.byName(name), key = 'n' + name.toLowerCase();
+      if (da) { // Konto gibt es schon: Mit der richtigen PIN einfach anmelden, alles bleibt erhalten
+        guard(key);
+        if (!db.checkPin(da, pin)) fail(key, 'Den Namen gibt es schon. Ist das dein Konto? Dann stimmt die PIN nicht. Sonst nimm einen anderen Namen.');
+        fails.delete(key); enter(ws, da, db.newToken(da)); return;
+      }
       if (m.adult !== true) throw 'Mitspielen geht erst ab 18';
       const u = db.addUser({ name, pin, color: cleanColor(m.color), fig: cleanFig(m.fig) });
       enter(ws, u, db.newToken(u));
@@ -246,6 +251,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
       const key = 'n' + String(m.name ?? '').trim().toLowerCase().slice(0, 40);
       guard(key);
       const u = db.byName(m.name ?? '');
+      if (!u && temp) fail(key, 'Dieses Konto gibt es nicht. Der Server hat noch keinen festen Speicher und vergisst Konten bei jedem Neustart.');
       if (!u || !db.checkPin(u, String(m.pin ?? '').slice(0, 64))) fail(key, 'Name oder PIN stimmt nicht');
       fails.delete(key);
       enter(ws, u, db.newToken(u));
