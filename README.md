@@ -4,7 +4,7 @@ Elf Minispiele für den Freundeskreis, jeder am eigenen Handy: Minigolf, Tischfu
 
 ## Die Spiele
 
-- **Minigolf** (2–4): 3 oder 5 Löcher, zufällig aus 26 Bahnen, mal leicht, mal knifflig. Jede hat ihre eigene Form: Bogen, Rundkurs, Inseln, Herz, Zielscheibe, Eissee, Flipper. Eis, Sand, Schlamm, Pfeilfelder, Portale, Magnete, Windmühle, manchmal zwei Löcher. Reihum schlagen, fremde Bälle wegschießen, höchstens acht Schläge pro Bahn. Wer zuerst einlocht, holt den Punkt.
+- **Minigolf** (2–4): 3 oder 5 Löcher, zufällig aus 26 Bahnen, mal leicht, mal knifflig. Jede hat ihre eigene Form: Bogen, Rundkurs, Inseln, Herz, Zielscheibe, Eissee, Flipper. Eis, Sand, Schlamm, Pfeilfelder, Portale, Magnete, Windmühle, manchmal zwei Löcher. Reihum schlagen, fremde Bälle wegschießen, höchstens acht Schläge pro Bahn. Trifft einer, dürfen alle nachziehen, die in dieser Runde noch nicht dran waren. Als Einziger drin gibt 3 Punkte, sonst der Erste 2, alle danach 1, wer nicht trifft 0. Bei Gleichstand teilt ihr den Pott.
 - **Tischfußball** (2): Tore zum Sieg, Pässe pro Zug und Zahl der Bälle einstellbar. Vor dem Spiel wählt jeder je eine von vier Aufstellungen für Angriff und Verteidigung, danach stehen sie fest; dazu ein Team aus 16 Trikots. Ein angespielter Mitspieler stellt sich von selbst hinter den Ball und die gleiche Seite ist noch mal dran.
 - **Wiehberg** (2–4): Viertel in Hannover kaufen, ganze Farben sammeln, bis zu drei Häuser bauen, Miete kassieren, auf dem Traden-Feld Besitz tauschen. Ziel 3.000, 5.000 oder 7.000 $, 30, 50 oder unbegrenzt viele Runden. Allein gegen drei Computer.
 - **Ludo** (1–4): einzeln oder im Doppel 2 gegen 2, kurz oder lang, Sternfelder sicher oder aus. Raus geht es mit 6 oder 1, mit allen Figuren im Häuschen hat man drei Versuche. Allein geht es gegen drei Computer.
@@ -47,7 +47,9 @@ Am einfachsten geht es mit Render: [Loggia bei Render starten](https://render.co
 
 ## Freunde
 
-Jeder hat ein eigenes Konto (Name und PIN). Freunde addet man im Reiter „Freunde“ per Name oder schickt seinen persönlichen Link: Wer sich darüber anmeldet, ist sofort befreundet. Freunde sehen sich gegenseitig, ihre Tische und den Chat und laden sich mit einem Tipp zum Spiel ein.
+Zum Spielen sucht man erst das Spiel aus, dann die Zahl der Spieler, dann die Freunde. Nur wer ausgewählt ist, bekommt die Einladung und sieht den Tisch. Sind alle Plätze besetzt und alle bereit, geht es von allein los.
+
+Jeder hat ein eigenes Konto (Name und PIN). Freunde addet man im Reiter „Freunde“ per Name oder schickt seinen persönlichen Link: Wer sich darüber anmeldet, ist sofort befreundet. Freunde sehen sich gegenseitig und den gemeinsamen Chat.
 
 ## So läuft das Geld
 

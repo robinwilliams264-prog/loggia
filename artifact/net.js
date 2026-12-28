@@ -56,6 +56,8 @@ export function openSocket() {
   }
 
   // ---------- Lobby ----------
+  const nein = new Set(), gesehen = new Set(); // abgelehnte und schon gemeldete Einladungen
+  const invOf = (t) => (Array.isArray(t.inv) ? t.inv : []).slice(0, 3).map((q) => [String(q?.uid), +q?.nr || 0]).map(([u, nr]) => ({ uid: u, nr, ...player(u), online: peers().some((p) => pid(p) === u) }));
   const pid = (p) => p.by || str(p.presence?.id, 100);
   const peers = () => (R ? R.peers().filter((p) => p.kind === 'viewer') : []);
   function lobby() {
@@ -63,19 +65,23 @@ export function openSocket() {
     const st = {};
     for (const [, m] of matches()) for (const u of m.uids) { const s = (st[u] ||= [0, 0, {}, {}]); s[0]++; if (Object.hasOwn(GAMES, m.game)) s[3][m.game] = (s[3][m.game] || 0) + 1; if (m.winners.length < m.uids.length && m.winners.includes(u)) { s[1]++; if (Object.hasOwn(GAMES, m.game)) s[2][m.game] = (s[2][m.game] || 0) + 1; } }
     const rooms = [];
-    for (const p of peers()) { const t = p.presence.table; if (!p.sameTab && t && GAMES[t.game]?.modes[t.mode] && Array.isArray(t.seats) && Number.isInteger(t.stake)) rooms.push({ ...t, seats: t.seats.slice(0, 4) }); }
+    for (const p of peers()) { const t = p.presence.table; if (!p.sameTab && t && GAMES[t.game]?.modes[t.mode] && Array.isArray(t.seats) && Number.isInteger(t.stake)) rooms.push({ ...t, seats: t.seats.slice(0, 4), inv: invOf(t) }); }
     if (T && !T.solo) rooms.push(pub());
+    const mine = rooms.filter((t) => t.inv.some((q) => q.uid === uid) || t.seats.some((s) => s.uid === uid)); // Tische sieht nur, wer eingeladen ist oder dran sitzt
+    const key = (t) => { const q = t.state === 'wait' && t.inv.find((x) => x.uid === uid); return q ? `${t.id}:${q.nr}` : ''; };
+    const invites = mine.filter((t) => key(t) && !nein.has(key(t))).map((t) => ({ id: t.id, from: t.host, key: key(t) }));
+    for (const i of invites) if (!gesehen.has(i.key)) { gesehen.add(i.key); const room = mine.find((t) => t.id === i.id); setTimeout(() => out({ t: 'invite', from: i.from, room }), 0); }
     const all = entries(), pl = new Debts(all).list(pays(false)), day = tonight(all), led = all.slice(-40).reverse();
-    return { t: 'lobby', plan: pl, pending: pays(false), asks: Object.keys(D.asks).filter((u) => D.asks[u].on && pl.some((p) => p.to === u)), ledger: led, rooms,
+    return { t: 'lobby', plan: pl, pending: pays(false), asks: Object.keys(D.asks).filter((u) => D.asks[u].on && pl.some((p) => p.to === u)), ledger: led, rooms: mine, invites,
       users: Object.keys(D.players).map((id) => ({ id, ...player(id), online: on.has(id), balance: b[id] || 0, today: day[id] || 0, played: st[id]?.[0] || 0, won: st[id]?.[1] || 0, g: st[id]?.[2] || {}, p: st[id]?.[3] || {} })) };
   }
   let lt = null;
   const pushLobby = () => { if (ready) lt ??= setTimeout(() => { lt = null; out(lobby()); }, 60); };
-  const announce = () => R?.presence({ id: uid, t0: bootAt, table: T && !T.solo ? pub() : null }).catch(() => {});
+  const announce = () => R?.presence({ id: uid, t0: bootAt, table: T && !T.solo ? pub() : null, nein: [...nein].slice(-20) }).catch(() => {});
 
   // ---------- Tisch: Wirt ----------
   const minOf = () => Math.max(GAMES[T.game].min, GAMES[T.game].modes[T.mode].min || 0);
-  const pub = () => ({ id: T.id, game: T.game, mode: T.mode, stake: T.stake, solo: T.solo, state: T.state, host: T.seats[0]?.uid, max: T.solo ? 1 : GAMES[T.game].max, min: minOf(),
+  const pub = () => ({ id: T.id, game: T.game, mode: T.mode, stake: T.stake, solo: T.solo, state: T.state, host: T.seats[0]?.uid, inv: invOf({ inv: [...T.inv].map(([u, nr]) => ({ uid: u, nr })) }), max: T.solo ? 1 : T.size, min: minOf(),
     seats: T.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : player(s.uid).name, color: s.bot ? 'braun' : player(s.uid).color, fig: s.bot ? '' : player(s.uid).fig, ready: !!s.ready, bot: !!s.bot, gone: !!s.gone, online: !!s.bot || s.uid === uid || isOn(s.uid) })) });
   const fresh = (p) => Date.now() - (beats.get(p.peer)?.at ?? Date.now()) < STALE;
   const beats = new Map();
@@ -88,14 +94,17 @@ export function openSocket() {
     if (T.ch && to !== uid) { if (!volatile) T.q++; T.ch.emit('s', { to: to || null, q: T.q, m }).catch(() => {}); if (!volatile) T.ch.presence({ q: T.q }).catch(() => {}); }
   }
   const pushRoom = () => { if (!T) return; tell(null, { t: 'room', room: pub() }); announce(); pushLobby(); };
-  async function openTable({ game, mode, stake = 0, solo, form }) {
+  async function openTable({ game, mode, stake = 0, solo, form, size, to = [] }) {
     if (!Object.hasOwn(GAMES, game) || !Object.hasOwn(GAMES[game].modes, mode)) throw 'Unbekanntes Spiel';
     if (T && !T.solo && T.state === 'play') throw 'Dein letzter Tisch spielt noch zu Ende';
     if (T || C) throw 'Du sitzt schon an einem Tisch';
     if (solo) stake = 0;
     if (!Number.isInteger(stake) || stake < 0 || stake > MAX_STAKE) throw `Einsatz geht von 0 bis ${euroText(MAX_STAKE)}`;
     if (!solo && !R) throw 'Online spielen geht nur angemeldet und mit Einladung. Üben klappt auch so.';
-    const t = T = { id: rnd(), game, mode, stake, solo: !!solo, state: 'wait', round: 0, q: 0, seats: [{ uid, ready: false, form: GAMES[game].clean?.(form) }], g: null, ch: null, ev: [], evn: 0, kicks: {} };
+    const G = GAMES[game]; size ??= G.max; to = [...new Set(to)].filter((u) => u !== uid && D.players[u]);
+    if (!solo && (!Number.isInteger(size) || size > G.max || size < Math.max(G.min, G.modes[mode].min || 0))) throw 'So viele können hier nicht mitspielen';
+    if (to.length > size - 1) throw 'So viele Plätze sind nicht frei';
+    const t = T = { id: rnd(), size, inv: new Map(solo ? [] : to.map((u) => [u, 1])), nr: 1, game, mode, stake, solo: !!solo, state: 'wait', round: 0, q: 0, seats: [{ uid, ready: false, form: GAMES[game].clean?.(form) }], g: null, ch: null, ev: [], evn: 0, kicks: {} };
     if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) t.seats.push({ uid: 'bot', bot: true, name: c > 1 && `Computer ${i}` }); start(); return; }
     try { t.ch = await R.join('t-' + t.id); } catch { if (T === t) T = null; throw 'Der Tisch ließ sich nicht aufmachen. Versuch es noch mal.'; }
     if (T !== t) { t.ch.leave(); return; }
@@ -113,9 +122,10 @@ export function openSocket() {
       if (d.t === 'join') {
         if (seat && !seat.gone) { tell(who, { t: 'room', room: pub() }); return; }
         if (T.state !== 'wait') throw 'Da läuft gerade ein Spiel';
-        if (T.seats.length >= GAMES[T.game].max) throw 'Der Tisch ist voll';
+        if (T.seats.length >= T.size) throw 'Der Tisch ist voll';
+        if (!T.inv.has(who) && T.seats.length + T.inv.size >= T.size) throw 'Die freien Plätze sind schon für andere reserviert';
         if (!D.players[who]) throw 'Leg erst dein Profil an';
-        T.seats.push({ uid: who, ready: false }); pushRoom();
+        T.inv.delete(who); T.seats.push({ uid: who, ready: false }); pushRoom();
       } else if (!seat) return;
       else if (d.t === 'sync') { if (T.state === 'play' && !seat.gone) { tell(who, { t: 'room', room: pub() }); sendGame(who); } else { if (d.playing && T.lastEnd) tell(who, T.lastEnd); tell(who, { t: 'room', room: pub() }); } } else act(who, d);
     } catch (e) { if (typeof e === 'string') tell(who, { t: 'err', msg: e }); else console.error(e); }
@@ -128,11 +138,16 @@ export function openSocket() {
     else if (d.t === 'in') { if (T.state === 'play' && d.d && typeof d.d === 'object') T.g.input(i, d.d); }
     else if (d.t === 'emote') { if (Number.isInteger(d.e) && d.e >= 0 && d.e < 6 && Date.now() - (s.em || 0) > 700) { s.em = Date.now(); tell(null, { t: 'emote', uid: who, e: d.e }); } }
     else if (T.state !== 'wait') return;
+    else if (d.t === 'invite') {
+      if (!D.players[d.uid] || T.inv.has(d.uid) || T.seats.some((x) => x.uid === d.uid)) return;
+      if (T.seats.length + T.inv.size >= T.size) throw 'Alle Plätze sind schon vergeben';
+      T.inv.set(d.uid, ++T.nr); pushRoom();
+    } else if (d.t === 'uninvite') { if (i === 0 && T.inv.delete(d.uid)) pushRoom(); }
     else if (d.t === 'ready') {
       const b = balances()[who] || 0;
       if (d.on && T.stake && b - T.stake < -MAX_DEBT) throw `Du bist schon mit ${euroText(-b)} im Minus. Erst abrechnen, dann weiterspielen.`;
       s.ready = !!d.on; if (d.on) s.form = GAMES[T.game].clean?.(d.form) || s.form;
-      if (T.seats.length === GAMES[T.game].max && T.seats.every((x) => x.ready)) start(); else pushRoom();
+      if (T.seats.length === T.size && T.seats.every((x) => x.ready)) start(); else pushRoom();
     } else if (d.t === 'swap' && i === 0 && T.seats.length === 4) { T.seats.push(T.seats.splice(1, 1)[0]); T.seats.forEach((x) => { x.ready = false; }); pushRoom();
     } else if (d.t === 'start' && i === 0) {
       if (T.seats.length < minOf()) throw `Dafür braucht ihr ${minOf()} Spieler`;
@@ -142,7 +157,7 @@ export function openSocket() {
   }
   function start() {
     const t = T;
-    t.state = 'play'; t.round++; t.mid = `${t.id}-${t.round}`; t.uids = t.seats.map((s) => s.uid); t.kicks = {}; t.ev = []; t.lastEnd = null;
+    t.state = 'play'; t.inv.clear(); t.round++; t.mid = `${t.id}-${t.round}`; t.uids = t.seats.map((s) => s.uid); t.kicks = {}; t.ev = []; t.lastEnd = null;
     t.seats.forEach((s) => { s.ready = false; s.gone = false; s.grace = GRACE; s.off = 0; });
     t.g = new GAMES[t.game]({ mode: t.mode, n: t.seats.length, bot: t.seats.findIndex((s) => s.bot), picks: t.seats.map((s) => s.form), bots: t.seats.flatMap((s, i) => (s.bot ? [i] : [])), first: t.round + (t.first ??= Math.floor(Math.random() * 2)),
       emit: (d, volatile) => (d.k === 'f' ? frame(t, d) : tell(null, { t: 'g', d }, volatile)), finish: (r) => finish(t, r) });
@@ -315,6 +330,7 @@ export function openSocket() {
       D.chat[uid] = { m: mine }; news(); await save('chat/' + uid, { m: mine });
     },
     open: openTable,
+    decline(m) { const q = lobby().invites.find((i) => i.id === m.id); if (q) nein.add(q.key); announce(); pushLobby(); },
     join: (m) => joinTable(m.id),
     ping(m) { if (C?.room) toHost({ t: 'ping', c: m.c }); else out({ t: 'pong', c: m.c, s: Date.now() }); },
     async settle() {
@@ -383,6 +399,7 @@ export function openSocket() {
         R = r;
         R.onPeers(({ peers: ps }) => {
           if (ps.some((p) => p.isMe && !p.sameTab && p.presence.t0 > bootAt)) { if (T?.g) T.g.stop(); T = C = null; out({ t: 'replaced' }); return; }
+          if (T && T.state === 'wait') for (const p of ps) { const u = pid(p); if (!p.sameTab && Array.isArray(p.presence.nein) && T.inv.has(u) && p.presence.nein.includes(`${T.id}:${T.inv.get(u)}`) && T.inv.delete(u)) { out({ t: 'ok', msg: `${player(u).name} kann gerade nicht` }); pushRoom(); } }
           pushLobby();
         }, () => { R = null; pushLobby(); });
       }

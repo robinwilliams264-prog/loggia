@@ -44,7 +44,9 @@ export default class {
     this.b = d.balls.map((b, i) => ({ ...b, trail: [], sp: this.b?.[i]?.sp || sternRoller() })); this.turn = d.turn; this.w = null;
     this.setTurn(d.turn); this.setTimer(d.deadline); this.scoresUp();
     const me = this.b[this.seat], n = `${this.l.name} (${this.s.hi + 1}/${this.s.holes.length})`;
-    this.status(d.turn === this.seat ? `${n}. Dein ${me.strokes + 1}. Schlag von ${this.l.max}` : d.turn < 0 ? n : `${n}. ${this.names[d.turn]} ist dran`);
+    const nach = this.names.length > 1 && (d.rein || []).length > 0 && d.turn >= 0; // einer ist drin: Die anderen dürfen diese Runde noch
+    this.status(d.turn === this.seat ? (nach ? `${this.names[d.rein[0]]} ist drin. Du darfst nachziehen` : `${n}. Dein ${me.strokes + 1}. Schlag von ${this.l.max}`) : d.turn < 0 ? n : `${n}. ${this.names[d.turn]} ${nach ? 'zieht nach' : 'ist dran'}`);
+    if (nach && d.turn === this.seat && this.zog !== this.s.hi) { this.zog = this.s.hi; this.tip = { t: 0, s: 'Nachziehen! Triffst du jetzt, gibt es noch 1 Punkt' }; }
   }
   // Zu mehreren zählen Punkte pro Loch, allein die Schläge
   scoresUp() { this.setScores(this.names.length > 1 ? this.s.pts : this.s.scores.map((q, i) => q.reduce((a, b) => a + b, 0) + (this.card ? 0 : this.b[i].strokes))); }
@@ -275,11 +277,11 @@ export default class {
     c.fillStyle = '#ffd23f'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = '800 21px Bricolage, sans-serif'; c.fillText(this.l.name, 44, y + 32, 150);
     c.fillStyle = '#d8cfe6'; c.font = '600 13px Bricolage, sans-serif'; c.textAlign = 'right'; c.fillText('Schläge', 252, y + 34); c.fillText(solo ? 'Gesamt' : 'Punkte', 316, y + 34);
     this.names.forEach((nm, i) => {
-      const yy = y + 76 + i * 38, s = this.card.scores[i], win = !solo && i === this.card.win;
+      const yy = y + 76 + i * 38, s = this.card.scores[i], plus = solo ? 0 : this.card.plus?.[i] || 0, win = plus > 0;
       if (win) { c.fillStyle = 'rgba(255,210,63,.16)'; rr(c, 34, yy - 17, 292, 34, 10); c.fill(); }
       starBall(c, 58, yy, 12, this.colors[i], sternRoller());
       c.fillStyle = '#fff'; c.font = '700 16px Bricolage, sans-serif'; c.textAlign = 'left'; c.fillText(this.s.out[i] ? nm + ' (raus)' : nm, 80, yy, 126);
-      c.textAlign = 'right'; c.fillText(s[this.card.hi], 246, yy); c.fillStyle = win ? '#ffd23f' : '#fff'; c.fillText(solo ? s.reduce((a, b) => a + b, 0) : `${this.card.pts[i]}${win ? '  +1' : ''}`, 316, yy);
+      c.textAlign = 'right'; c.fillText(s[this.card.hi], 246, yy); c.fillStyle = win ? '#ffd23f' : '#fff'; c.fillText(solo ? s.reduce((a, b) => a + b, 0) : `${this.card.pts[i]}${win ? `  +${plus}` : ''}`, 316, yy);
     });
   }
   destroy() { clearTimeout(this.wt); this.stage.destroy(); }

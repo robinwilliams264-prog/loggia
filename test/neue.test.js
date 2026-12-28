@@ -163,7 +163,7 @@ test('Minigolf: reihum, Strafschlag, Zeit um, Punkte pro Loch', async () => {
   g.forfeit(2); assert.equal(g.turn, 0);
   for (let i = 0; i < 40 && g.turn >= 0; i++) g.skip();
   assert.equal(g.turn, -1); assert.deepEqual(g.pts, [0, 0, 0]); assert.deepEqual(g.scores.map((s) => s[0]), [8, 8, 8]);
-  g.pts = [2, 2, 5]; g.quick = [6, 5, 1]; g.end(); await nap(20); assert.deepEqual(res[0].winners, [1]);
+  g.pts = [2, 2, 5]; g.end(); await nap(20); assert.deepEqual(res[0].winners, [0, 1]); // Gleichstand teilt, wer raus ist zählt nicht
 });
 test('Blechschaden: Zug bleibt geheim, alle zugleich, genau ein Ergebnis', async () => {
   const { ev, res, g } = mk(Blech, { mode: 'eins' });
@@ -378,12 +378,13 @@ test('Minigolf: zufällige Bahnen ohne schnelle Wiederholung, alle Löcher frei,
   for (const l of GG.LEVELS) { assert.equal(l.max, 8); for (const p of [l.tee, ...l.holes]) assert.ok(GG.imGruen(l, ...p) && !l.blocks.some((b) => GG.inPoly(b, ...p)) && !(l.water || []).some((z) => GG.inZone(z, ...p)) && l.figs.every((f) => Math.hypot(f.x - p[0], f.y - p[1]) > f.r + 12), l.name); assert.ok([l.outline, ...(l.plates || [])].flat().every(([x, y]) => x > 12 && x < GG.GW - 12 && y > 12 && y < GG.GH - 12), l.name + ' ragt heraus'); }
   const { g, ev } = mk(Golf, { mode: '3', n: 1 }); while (g.balls[0].strokes < g.level.max) { clearTimeout(g.timer); g.skip(); } assert.ok(g.balls[0].done && ev.length === g.level.max); g.stop(); clearTimeout(g.adv);
 });
-test('Regeln wie bei Plato: Ludo ein Korken je Feld, Minigolf Punkt für den Ersten, Rampe ohne Bonus', () => {
+test('Regeln wie bei Plato: Ludo ein Korken je Feld, Minigolf mit Nachziehen, Rampe ohne Bonus', () => {
   const E = L.LUDO_MODES['einzeln-lang-stern'], H = [-1, -1, -1, -1];
   assert.equal(L.step(E, [[3, 8, -1, -1], H], 0, 0, 0, 5), null); assert.equal(L.step(E, [[0, -1, -1, -1], H], 0, 0, 1, 6), null, 'Start belegt'); assert.equal(L.step(E, [[35, 37, -1, -1], H], 0, 0, 0, 2), null); assert.equal(L.step(E, [[37, 38, -1, -1], H], 0, 0, 0, 1).to, 38);
   const { g, ev } = mk(Golf, { mode: '3', n: 3 }), hole = g.hi; clearTimeout(g.timer); const l = g.level, [hx, hy] = l.hole;
   g.balls[0].x = hx; g.balls[0].y = hy + 22; g.balls[0].on = true; let v = 0; for (let q = 40; q < 300 && !v; q += 5) if (GG.runWorld(l, [{ x: hx, y: hy + 22, on: true }], 0, 0, -q, 0).balls[0].sunk) v = q;
-  assert.ok(v); g.busy = 0; g.input(0, { k: 'shot', vx: 0, vy: -v, tick: 0 }); assert.equal(g.turn, -1, 'Loch vorbei'); assert.deepEqual(g.pts, [1, 0, 0]); clearTimeout(g.adv); g.card(); assert.equal(ev.at(-1).win, 0); clearTimeout(g.adv); g.nextHole(); assert.equal(g.hi, hole + 1); assert.equal(g.lead, -1); g.stop(); clearTimeout(g.adv);
+  assert.ok(v); g.busy = 0; g.input(0, { k: 'shot', vx: 0, vy: -v, tick: 0 }); assert.equal(g.turn, 1, 'die anderen ziehen nach'); assert.deepEqual(ev.at(-1).rein, [0]);
+  clearTimeout(g.timer); g.skip(); assert.equal(g.turn, 2); clearTimeout(g.timer); g.skip(); assert.equal(g.turn, -1, 'alle gleich oft dran'); assert.deepEqual(g.pts, [3, 0, 0]); clearTimeout(g.adv); g.card(); assert.deepEqual(ev.at(-1).plus, [3, 0, 0]); clearTimeout(g.adv); g.nextHole(); assert.equal(g.hi, hole + 1); assert.deepEqual(g.rein, []); g.stop(); clearTimeout(g.adv);
   const r = new Rampe({ mode: 'eins-ohne', n: 1, bot: -1, first: 0, emit(d) { r0 = d; }, finish() {} }); let r0; r.input(0, { k: 'roll', a: 0, p: 593 }); assert.deepEqual(r0.d.bon, []); r.stop();
 });
 
@@ -444,4 +445,17 @@ test('Bowling und Kugelrampe: reihum, nur wer dran ist wirft, alle bekommen jede
   const s = mk(Bowling, { mode: 'fuenf', n: 2 }).g; let alt; for (let k = 0; k < 400 && s.turn >= 0; k++) { alt = s.turn; const n = s.p[alt].rolls.length; s.busy = 0; s.werfen(alt, s.zufall(), true); if (s.p[alt].rolls[n] === 10 && !s.p[alt].done && scoreCard(s.p[alt].rolls, 5).frames.filter((f) => f.complete).length < 5 && n === 0) assert.notEqual(s.turn, alt, 'Strike: gleich der Nächste'); } assert.equal(s.turn, -1); s.stop();
   const r = mk(Rampe, { mode: 'eins-mit', n: 2 }), folge = []; for (let k = 0; k < 18; k++) { folge.push(r.g.turn); r.g.busy = 0; r.g.input(r.g.turn, { k: 'roll', a: 0, p: 500 }); } assert.equal(folge.join(''), '000111000111000111'); assert.equal(r.g.turn, -1); r.g.stop();
   const solo = mk(Bowling, { mode: 'fuenf', n: 1 }).g; for (let k = 0; k < 30 && solo.turn >= 0; k++) { solo.busy = 0; solo.input(0, rinne); } assert.ok(solo.p[0].done); assert.equal(solo.deadline, 0); solo.stop();
+});
+
+test('Minigolf: 3 für den Einzigen, 2 für den Ersten, 1 für alle danach, 0 ohne Treffer; jeder hat gleich viele Schläge', () => {
+  const spiel = (n, plan) => { // plan[Runde] = wer in dieser Runde trifft
+    const { g, ev } = mk(Golf, { mode: '3', n }), [hx, hy] = g.level.hole, folge = []; let v = 0;
+    for (let q = 40; q < 300 && !v; q += 5) if (GG.runWorld(g.level, [{ x: hx, y: hy + 22, on: true }], 0, 0, -q, 0).balls[0].sunk) v = q;
+    for (let k = 0; k < 60 && g.turn >= 0; k++) { const p = g.turn, b = g.balls[p]; folge.push(p); clearTimeout(g.timer);
+      if (plan[b.dran]?.includes(p)) { Object.assign(b, { x: hx, y: hy + 22, on: true }); g.balls.forEach((q, i) => { if (i !== p && !q.done) q.on = false; }); g.busy = 0; g.input(p, { k: 'shot', vx: 0, vy: -v, tick: 0 }); assert.ok(b.sunk); } else g.skip(); }
+    const o = { pts: [...g.pts], folge: folge.join(''), dran: g.balls.map((b) => b.dran), ev }; g.stop(); return o; };
+  let q = spiel(4, { 4: [1] }); assert.deepEqual(q.pts, [0, 3, 0, 0]); assert.deepEqual(q.dran, [5, 5, 5, 5], 'trifft einer mit dem 5., haben alle 5');
+  q = spiel(4, { 1: [1, 3] }); assert.deepEqual(q.pts, [0, 2, 0, 1]); assert.equal(q.folge, '01230123');
+  assert.deepEqual(spiel(3, { 0: [0, 1, 2] }).pts, [2, 1, 1]); assert.deepEqual(spiel(2, { 0: [1] }).pts, [0, 3]); assert.deepEqual(spiel(2, { 0: [0, 1] }).pts, [2, 1]); assert.deepEqual(spiel(3, {}).pts, [0, 0, 0]);
+  const { g } = mk(Golf, { mode: '3', n: 3 }); clearTimeout(g.timer); g.rein = [0]; g.balls[0].done = g.balls[0].sunk = true; g.balls[0].dran = 1; g.turn = 1; g.forfeit(1); assert.equal(g.turn, 2); clearTimeout(g.timer); g.skip(); assert.equal(g.turn, -1); assert.deepEqual(g.pts, [3, 0, 0]); g.stop();
 });

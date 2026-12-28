@@ -37,7 +37,7 @@ async function table(a, b, o) {
   await b.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room);
   const g = [a.wait('game'), b.wait('game')];
   a.send({ t: 'ready', on: true }); b.send({ t: 'ready', on: true });
-  if (o.game === 'blech') { // mehr als zwei Plätze: der Tisch startet erst auf Knopfdruck
+  if (o.game === 'blech' && !o.size) { // weniger Leute als Plätze: der Tisch startet erst auf Knopfdruck
     while (!a.last('room').room.seats.every((s) => s.ready)) await a.ask({ t: 'ping' }, 'pong');
     a.send({ t: 'start' });
   }
@@ -199,7 +199,7 @@ test('Freunde: Anfrage, Annehmen, Link, Sichtbarkeit, Einladung', async () => {
     // Chat und Tische sehen nur Freunde
     a.send({ t: 'chat', text: 'hallo' }); await b.wait('chat'); assert.equal(c.last('chat'), undefined);
     const r = (await a.ask({ t: 'open', game: 'golf', mode: Object.keys((await import('../server/games.js')).GAMES.golf.modes)[0] }, (m) => m.t === 'room' && m.room)).room; await sync(a, b, c);
-    assert.equal(b.last('lobby').rooms.length, 1); assert.equal(c.last('lobby').rooms.length, 0);
+    assert.equal(b.last('lobby').rooms.length, 0, 'nicht eingeladen, nichts zu sehen'); assert.equal(c.last('lobby').rooms.length, 0);
     assert.match((await a.ask({ t: 'invite', uid: c.id }, 'err')).msg, /nicht befreundet/);
     const inv = b.wait('invite'); a.send({ t: 'invite', uid: b.id }); assert.equal((await inv).from, a.id); await sync(b); assert.equal(b.last('lobby').invites.length, 1);
     b.send({ t: 'decline', id: r.id }); await a.wait('ok'); await sync(b); assert.equal(b.last('lobby').invites.length, 0);
@@ -216,4 +216,23 @@ test('Neuanfang: Statistik und Kasse einmal auf null, Konten und Freunde bleiben
   Object.assign(a, { played: 5, won: 3, g: { golf: 3 } }); s.book({ type: 'match', deltas: { [a.id]: 200, [b.id]: -200 } }); s.d.asks[a.id] = 1; s.d.pending.push({ id: 'p', from: b.id, to: a.id, cents: 50 }); delete s.d.reset; s.save();
   const t = new Store(f), u = t.d.users[a.id]; assert.deepEqual([u.played, u.won, u.g, t.balance(a.id), t.plan(), t.d.pending, t.d.asks, t.fresh], [0, 0, {}, 0, [], [], {}, true]); assert.ok(t.isFriend(a.id, b.id) && t.checkPin(u, '1234'));
   u.played = 1; t.book({ type: 'match', deltas: { [a.id]: 100, [b.id]: -100 } }); t.save(); const v = new Store(f); assert.deepEqual([v.d.users[a.id].played, v.balance(a.id), v.fresh], [1, 100, false]); // nur einmal
+});
+
+test('Einladen: feste Spielerzahl, nur Ausgewählte bekommen die Einladung, der Platz ist reserviert', async () => {
+  const { app, port } = await boot();
+  try {
+    const l = []; for (const n of ['Anna', 'Bert', 'Cleo', 'Dora']) l.push(await join(port, n)); const [a, b, c, d] = l, sync = async () => { await new Promise((q) => setTimeout(q, 70)); for (const x of l) await x.ask({ t: 'ping' }, 'pong'); }, inv = (x) => x.last('lobby').invites.length;
+    for (const x of l) for (const y of l) if (x.id < y.id) app.db.befriend(x.id, y.id);
+    for (const size of [1, 5, 2.5, '2']) assert.match((await a.ask({ t: 'open', game: 'golf', mode: '3', size }, 'err')).msg, /So viele/);
+    assert.match((await a.ask({ t: 'open', game: 'vier', mode: 'klassisch', size: 3 }, 'err')).msg, /So viele/); assert.match((await a.ask({ t: 'open', game: 'ludo', mode: 'doppel-lang-stern', size: 2 }, 'err')).msg, /So viele/);
+    assert.match((await a.ask({ t: 'open', game: 'golf', mode: '3', size: 2, to: [b.id, c.id] }, 'err')).msg, /nur 1 freien/); assert.match((await a.ask({ t: 'open', game: 'golf', mode: '3', size: 3, to: ['x'] }, 'err')).msg, /befreundet/);
+    const w = [b.wait('invite'), c.wait('invite')]; const r = (await a.ask({ t: 'open', game: 'golf', mode: '3', size: 3, to: [b.id, c.id] }, (m) => m.t === 'room' && m.room)).room; await Promise.all(w); await sync();
+    assert.deepEqual([inv(b), inv(c), inv(d)], [1, 1, 0]); assert.equal(d.last('invite'), undefined); assert.equal(d.last('lobby').rooms.length, 0); assert.equal(r.max, 3);
+    assert.match((await d.ask({ t: 'join', id: r.id }, 'err')).msg, /reserviert/); assert.match((await a.ask({ t: 'invite', uid: d.id }, 'err')).msg, /vergeben/);
+    b.send({ t: 'uninvite', uid: c.id }); await sync(); assert.equal(inv(c), 1, 'nur der Wirt nimmt zurück');
+    c.send({ t: 'decline', id: r.id }); await a.wait('ok'); const wd = d.wait('invite'); a.send({ t: 'invite', uid: d.id }); await wd; a.send({ t: 'uninvite', uid: d.id }); await sync(); assert.equal(inv(d), 0); a.send({ t: 'invite', uid: d.id }); await sync(); assert.equal(inv(d), 1);
+    for (const x of [b, d]) await x.ask({ t: 'join', id: r.id }, (m) => m.t === 'room' && m.room); assert.equal(a.last('game'), undefined);
+    const g = [a, b, d].map((x) => x.wait('game')); for (const x of [a, b, d]) x.send({ t: 'ready', on: true }); assert.equal((await Promise.all(g))[0].snap.balls.length, 3, 'startet von allein, sobald alle da und bereit sind');
+    for (const x of l) x.ws.close();
+  } finally { app.close(); }
 });

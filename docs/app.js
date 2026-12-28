@@ -44,13 +44,13 @@ const on = {
   pong(m) { const rtt = performance.now() - m.c; if (rtt < bestRtt + 8) { bestRtt = Math.min(bestRtt, rtt); offset = m.s + rtt / 2 - Date.now(); } else bestRtt += 1; },
   noauth() { S.token = null; delete mem.token; S.me = null; renderAll(); },
   authed(m) { S.me = m.me; S.code = m.code; S.limits = m.limits; S.online = m.online !== false; S.key = m.key; S.temp = m.temp; friendWish(); if (m.token) { S.token = m.token; mem.token = m.token; if (S.name) mem.name = S.name; } },
-  lobby(m) { const first = !S.lobby; S.lobby = m; if (first) { renderAll(); joinWish(); } else refresh(); },
+  lobby(m) { const first = !S.lobby; S.lobby = m; if (first) { renderAll(); joinWish(); } else refresh(); S.pick?.(); const d = document.querySelector('dialog[data-inv]'); if (d && !(m.invites || []).some((i) => i.id === d.dataset.inv)) d.close(); }, // zurückgezogen oder Tisch weg
   invite(m) { fx('win', 0.5); if (S.game || S.room) toast(`${user(m.from).name} lädt dich zu ${META[m.room.game].name} ein`); else invited(m); },
   chatlog(m) { S.chat = m.list; },
   chat({ c }) { S.chat = [...S.chat, c].slice(-150); if (S.tab === 'chat' && !S.game && !S.room) appendChat(c); else if (c.uid !== S.me) { S.unread++; badge(); } },
   room(m) {
     const was = S.room?.id; S.room = m.room;
-    if (m.room && S.invitee) { if (m.room.host === S.me && m.room.state === 'wait' && !m.room.solo) send({ t: 'invite', uid: S.invitee }); S.invitee = null; }
+    if (m.room) S.invitee = null;
     if (!m.room && S.game && !S.result && !S.ending) closeGame();
     if (!S.game && !S.ending) if (m.room || was) renderAll();
     if (S.me && S.lobby) joinWish();
@@ -169,33 +169,30 @@ function rank() {
     h('ol', { class: 'list ranks' }, l.map((u, i) => h('li', { onclick: () => profilOf(u.id) }, h('span', { class: 'pl p' + (i + 1) }, i + 1), face(u, 38), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, `Level ${level(u).l}`)), h('b', {}, `${val(u)} ${val(u) === 1 ? 'Sieg' : 'Siege'}`)))));
 }
 function hof() {
-  const invs = S.lobby.invites || [], rooms = S.lobby.rooms.filter((r) => !invs.some((i) => i.id === r.id)), on = S.lobby.users.filter((u) => u.online && u.id !== S.me);
+  const invs = S.lobby.invites || [], on = S.lobby.users.filter((u) => u.online && u.id !== S.me);
   const me = user(S.me), lv = level(me), owes = S.lobby.plan.filter((p) => p.to === S.me);
   return h('div', {},
     h('div', { class: 'hero' }, h('div', { class: 'scene', svg: HERO }), h('button', { class: 'me', onclick: () => go('profil') }, h('div', { class: 'ring', style: `--v:${lv.r / lv.need}` }, face(me, 56)), h('div', { class: 'grow' }, h('b', {}, me.name), h('span', {}, `Level ${lv.l}`), h('div', { class: 'bar' }, h('i', { style: `width:${(lv.r / lv.need) * 100}%` })), h('span', {}, `Noch ${lv.need - lv.r} Punkte bis Level ${lv.l + 1}`)))),
     owes.length > 0 && h('button', { class: 'owes', onclick: () => go('kasse') }, h('div', { class: 'faces' }, owes.slice(0, 3).map((p) => face(user(p.from), 34))), h('div', { class: 'grow' }, h('b', {}, 'Schulden dir noch Geld'), h('small', {}, owes.map((p) => `${user(p.from).name} ${euroShort(p.cents)}`).join(', ')))),
     S.temp && h('p', { class: 'warn tempw' }, 'Noch ohne festen Speicher: Konten und Kasse gehen verloren, wenn der Server neu startet.'),
     S.invitee && h('div', { class: 'inviting' }, face(user(S.invitee), 34), h('b', { class: 'grow' }, `Such ein Spiel für dich und ${user(S.invitee).name} aus`), h('button', { class: 'sec sm', onclick: () => { S.invitee = null; refresh(); } }, 'Abbrechen')),
-    invs.length > 0 && h('section', {}, h('h2', {}, 'Einladungen'), invs.map((i) => { const r = S.lobby.rooms.find((x) => x.id === i.id); return r && h('div', { class: 'pay' }, face(user(i.from), 40), h('div', { class: 'grow' }, h('b', {}, `${user(i.from).name} lädt dich ein`), h('small', {}, tableText(r))), h('button', { class: 'pri sm', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen'), h('button', { class: 'sec sm', onclick: () => send({ t: 'decline', id: r.id }) }, 'Nein')); })),
+    invs.length > 0 && h('section', {}, h('h2', {}, 'Einladungen'), invs.map((i) => { const r = S.lobby.rooms.find((x) => x.id === i.id); return r && h('div', { class: 'pay' }, face(user(i.from), 40), h('div', { class: 'grow' }, h('b', {}, `${user(i.from).name} lädt dich ein`), h('small', {}, tableText(r)), h('small', {}, mitText(r))), h('button', { class: 'pri sm', onclick: () => send({ t: 'join', id: r.id }) }, 'Annehmen'), h('button', { class: 'sec sm', onclick: () => send({ t: 'decline', id: r.id }) }, 'Nein')); })),
     !ARTIFACT && installCard(),
-    rooms.length > 0 && h('section', {}, h('h2', {}, 'Offene Tische'), h('ul', { class: 'list' }, rooms.map((r) => {
-      const m = META[r.game], full = r.seats.length >= r.max, can = r.state === 'wait' && !full;
-      return h('li', { class: 'table', style: `--c:${m.bg}` }, h('span', { class: 'sart', style: `background:${m.bg}` }, h('span', { svg: m.art })), h('div', { class: 'grow' }, h('b', {}, m.name), h('small', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`), h('div', { class: 'faces' }, r.seats.map((s) => face(s, 34)), Array.from({ length: Math.max(0, r.max - r.seats.length) }, () => h('span', { class: 'leer' })))),
-        can ? h('button', { class: 'pri sm los', onclick: () => send({ t: 'join', id: r.id }) }, 'Mitspielen') : h('span', { class: 'mut' }, r.state === 'play' ? 'läuft' : 'voll'));
-    }))),
     games(),
     rank(),
     h('section', {}, h('h2', {}, 'Gerade da'), on.length ? h('div', { class: 'who' }, on.map((u) => h('button', { onclick: () => profilOf(u.id) }, face(u, 46), h('small', {}, u.name)))) : h('p', { class: 'mut' }, 'Noch keiner da.'),
       ARTIFACT ? invite() : h('button', { class: 'sec', onclick: friendLink }, 'Freunde einladen')));
 }
 const tableText = (r) => { const m = META[r.game]; return `${m.name}, ${m.modes[r.mode].name || m.modes[r.mode].label}, ${r.stake ? euroShort(r.stake) + ' Einsatz' : 'ohne Einsatz'}`; };
+const ZU = ['', '', 'zweit', 'dritt', 'viert'], pals = () => S.lobby.users.filter((u) => u.id !== S.me && (ARTIFACT || u.friend)).sort((a, b) => b.online - a.online || a.name.localeCompare(b.name));
+const mitText = (r) => { const l = [...r.seats, ...r.inv].filter((s) => s.uid !== S.me).map((s) => s.name); return `Zu ${ZU[r.max]} mit ${l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l.at(-1) : l[0]}`; };
 const friendLink = () => share(`${location.origin}/#c=${encodeURIComponent(S.code)}&f=${S.key}`, 'Komm auf die Loggia, wir spielen!');
 
 // ---------- Freunde ----------
 function invited(m) {
   document.querySelector('dialog')?.close();
-  const u = user(m.from), d = h('dialog', { class: 'ask', onclose: () => d.remove() }, h('div', { class: 'mid' }, face(u, 96)), h('h2', {}, `${u.name} lädt dich ein`), h('p', {}, tableText(m.room)),
-    h('button', { class: 'pri', onclick: () => { d.close(); send({ t: 'join', id: m.room.id }); } }, 'Mitspielen'), h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'decline', id: m.room.id }); } }, 'Gerade nicht'));
+  const u = user(m.from), d = h('dialog', { class: 'ask', 'data-inv': m.room.id, onclose: () => d.remove() }, h('div', { class: 'mid' }, face(u, 96)), h('h2', {}, `${u.name} lädt dich ein`), h('p', {}, tableText(m.room), h('br'), mitText(m.room)),
+    h('button', { class: 'pri', onclick: () => { d.close(); send({ t: 'join', id: m.room.id }); } }, 'Annehmen'), h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'decline', id: m.room.id }); } }, 'Gerade nicht'));
   document.body.append(d); d.showModal();
 }
 const addInp = h('input', { placeholder: 'Name', 'aria-label': 'Name deines Freundes', maxlength: 16, autocomplete: 'off', autocapitalize: 'none' });
@@ -211,9 +208,10 @@ function freunde() {
 }
 // Am Tisch: Freunde dazuholen und Mitspieler adden
 function inviteBox() {
-  const r = S.room, sit = (id) => r.seats.some((s) => s.uid === id), fr = S.lobby.users.filter((u) => u.friend && !sit(u.id)).sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), neu = r.seats.filter((s) => s.uid !== S.me && !user(s.uid).friend && !S.lobby.wants.some((w) => w.from === S.me && w.to === s.uid)), free = r.seats.length < r.max;
+  const r = S.room, sit = (id) => r.seats.some((s) => s.uid === id) || r.inv.some((q) => q.uid === id), fr = pals().filter((u) => !sit(u.id)), neu = ARTIFACT ? [] : r.seats.filter((s) => s.uid !== S.me && !user(s.uid).friend && !S.lobby.wants.some((w) => w.from === S.me && w.to === s.uid)), free = r.max - r.seats.length - r.inv.length;
   return h('div', { id: 'inv' }, neu.map((s) => h('div', { class: 'pay' }, face(s, 36), h('b', { class: 'grow' }, `${s.name} ist noch kein Freund`), h('button', { class: 'sec sm', onclick: () => send({ t: 'fadd', uid: s.uid }) }, 'Adden'))),
-    free && fr.length > 0 && [h('h3', {}, 'Freunde einladen'), fr.map((u) => h('div', { class: 'pay' }, h('span', { class: 'dotted' + (u.online ? ' on' : '') }, face(u, 36)), h('div', { class: 'grow' }, h('b', {}, u.name), !u.online && h('small', {}, 'nicht da, sieht es beim Öffnen')), r.inv.includes(u.id) ? h('span', { class: 'mut' }, 'eingeladen') : h('button', { class: 'pri sm', onclick: () => { fx('tap'); send({ t: 'invite', uid: u.id }); } }, 'Einladen')))]);
+    free > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}&f=${S.key}`, `${META[r.game].name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
+    free > 0 && fr.length > 0 && [h('h3', {}, free === 1 ? 'Noch 1 Platz frei: Wen einladen?' : `Noch ${free} Plätze frei: Wen einladen?`), fr.map((u) => h('div', { class: 'pay' }, h('span', { class: 'dotted' + (u.online ? ' on' : '') }, face(u, 36)), h('div', { class: 'grow' }, h('b', {}, u.name), !u.online && h('small', {}, 'nicht da, sieht es beim Öffnen')), h('button', { class: 'pri sm', onclick: () => { fx('tap'); send({ t: 'invite', uid: u.id }); } }, 'Einladen')))]);
 }
 
 // ---------- Als App installieren ----------
@@ -244,7 +242,8 @@ function formCard() {
 }
 function sheet(game) {
   fx('tap');
-  const m = META[game], last = JSON.parse(mem['last_' + game] || '{}'); let mo = m.modes[last.mode] ? last.mode : m.def, stake = last.stake ?? 0;
+  const m = META[game], last = JSON.parse(mem['last_' + game] || '{}'); let mo = m.modes[last.mode] ? last.mode : m.def, stake = last.stake ?? 0, size = last.size || 2; const wen = new Set(S.invitee ? [S.invitee] : []);
+  const lo = () => m.modes[mo].min || 2, zahl = h('div', { class: 'seg', role: 'group', 'aria-label': 'Spieler' }, [2, 3, 4].filter((k) => k <= m.max).map((k) => h('button', { 'data-k': k, onclick: () => { size = k; fx('tap'); upd(); } }, `${k} Spieler`)));
   const presets = [0, 50, 100, 200, 500].filter((c) => c <= S.limits.maxStake), info = h('p', { class: 'mut' });
   // Einzelne Auswahl oder mehrere Gruppen, die zusammen den Modus ergeben (z. B. Tore, Pässe, Bälle)
   const groups = (m.groups || [{ label: m.title || 'Modus', opts: Object.fromEntries(Object.entries(m.modes).map(([k, v]) => [k, v.label])) }]).map((g, n) => {
@@ -253,18 +252,34 @@ function sheet(game) {
   });
   const caps = h('div', { class: 'stakes' }, presets.map((c) => h('button', { 'data-c': c, 'aria-label': c ? euroShort(c) : 'ohne Einsatz', onclick: () => { stake = c; own.value = ''; fx('tap'); upd(); }, svg: capSVG(c ? 'gelb' : 'tuerkis', c ? (c < 100 ? c + 'ct' : c / 100 + '€') : '0', 58) })));
   const own = h('input', { inputmode: 'decimal', placeholder: 'eigener Betrag', 'aria-label': 'Eigener Betrag in Euro', value: stake && !presets.includes(stake) ? (stake / 100).toFixed(2).replace('.', ',') : '', oninput: () => { const t = own.value.trim().replace(',', '.'); stake = t === '' ? 0 : /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(+t * 100) : NaN; upd(); } });
-  const openB = h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake }); send({ t: 'open', game, mode: mo, stake, form: form() }); d.close(); } });
+  const openB = h('button', { class: 'pri', onclick: () => { fx('tap'); while (wen.size > size - 1) wen.delete([...wen].pop()); eins.hidden = true; zwei.hidden = false; d.scrollTop = 0; wahl(); } }, 'Weiter: Mitspieler wählen');
+  const zwei = h('div', { hidden: true });
+  let voll = false;
+  function wahl() { // zweiter Schritt: genau diese Freunde bekommen die Einladung
+    if (zwei.hidden) return;
+    const l = pals(), frei = size - 1; for (const u of wen) if (!l.some((x) => x.id === u)) wen.delete(u);
+    const tippe = (id) => { voll = false; if (wen.has(id)) wen.delete(id); else if (frei === 1) { wen.clear(); wen.add(id); } else if (wen.size >= frei) { fx('oops', 0.4); voll = true; wahl(); return; } else wen.add(id); fx('tap'); wahl(); };
+    const y = d.scrollTop;
+    zwei.replaceChildren(h('div', {}, h('h3', {}, frei === 1 ? 'Mit wem spielst du?' : `Mit wem spielst du? ${wen.size} von ${frei} gewählt`), h('p', { class: 'mut fsub' }, `${m.modes[mo].name || m.modes[mo].label}, zu ${ZU[size]}, ${stake ? euroShort(stake) + ' Einsatz' : 'ohne Einsatz'}. Nur wen du hier antippst, der bekommt eine Einladung.`),
+      l.length ? h('div', { class: 'mitsp', role: 'group', 'aria-label': 'Mitspieler' }, l.map((u) => h('button', { 'aria-pressed': String(wen.has(u.id)), onclick: () => tippe(u.id) }, h('span', { class: 'dotted' + (u.online ? ' on' : '') }, face(u, 44)), h('div', { class: 'grow' }, h('b', {}, u.name), h('small', {}, u.online ? 'online' : 'nicht da, sieht es beim Öffnen')), h('i', { svg: ic('<path d="M5 12.5l4.5 4.500L19 7.500"/>', 18) })))) : h('p', { class: 'mut' }, ARTIFACT ? 'Noch keine Mitspieler da.' : 'Du hast noch keine Freunde hier. Mach den Tisch auf und schick den Link.'),
+      voll && h('p', { class: 'warn', role: 'status' }, `Ihr spielt zu ${ZU[size]}. Tipp erst jemanden ab oder geh zurück und nimm mehr Spieler.`),
+      wen.size < frei && l.length > 0 && !ARTIFACT && h('p', { class: 'mut fsub' }, 'Für freie Plätze kannst du gleich am Tisch einen Link schicken.'),
+      h('button', { class: 'pri', onclick: () => { mem['last_' + game] = JSON.stringify({ mode: mo, stake, size }); send({ t: 'open', game, mode: mo, stake, size, to: [...wen], form: form() }); d.close(); } }, wen.size ? `${[...wen].map((u) => user(u).name).join(wen.size === 2 ? ' und ' : ', ')} einladen` : 'Tisch ohne Einladung aufmachen'),
+      h('button', { class: 'link', onclick: () => { fx('tap'); zwei.hidden = true; eins.hidden = false; voll = false; } }, 'Zurück')));
+    d.scrollTop = y;
+  }
   const err = h('p', { class: 'warn', hidden: true });
-  const d = h('dialog', { class: 'sheet', style: `--c:${m.bg}`, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
-    h('div', { class: 'in' }, h('div', { class: 'head', style: `color:${m.fg}` }, h('span', { class: 'art', svg: m.art }), h('h2', {}, m.name)),
-      h('p', {}, m.how), groups.map(({ seg, g }) => [h('h3', {}, g.label), seg]).flat(), info, game === 'kicker' && formCard(), h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
-      h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true, form: form() }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen')));
+  const d = h('dialog', { class: 'sheet', style: `--c:${m.bg}`, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => { S.pick = null; d.remove(); } });
+  const eins = h('div', {}, h('p', {}, m.how), h('h3', {}, 'Wie viele spielen mit?'), m.max > 2 ? zahl : h('p', { class: 'mut fsub' }, 'Dieses Spiel spielt man zu zweit.'), groups.map(({ seg, g }) => [h('h3', {}, g.label), seg]).flat(), info, game === 'kicker' && formCard(), h('h3', {}, 'Einsatz pro Person'), caps, h('div', { class: 'own' }, own, h('span', {}, '€')), err, openB,
+      h('button', { class: 'sec', onclick: () => { d.close(); send({ t: 'open', game, mode: mo, solo: true, form: form() }); } }, 'Allein üben'), h('button', { class: 'link', onclick: () => d.close() }, 'Schließen'));
+  d.append(h('div', { class: 'in' }, h('div', { class: 'head', style: `color:${m.fg}` }, h('span', { class: 'art', svg: m.art }), h('h2', {}, m.name)), eins, zwei)); S.pick = wahl;
   function upd() {
+    size = Math.max(lo(), Math.min(m.max, size)); for (const b of zahl.children) { b.disabled = +b.dataset.k < lo(); b.setAttribute('aria-pressed', String(+b.dataset.k === size)); }
     groups.forEach(({ seg }, n) => { for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.k === (m.groups ? mo.split('-')[n] : mo))); });
     for (const b of caps.children) b.setAttribute('aria-pressed', String(+b.dataset.c === stake && !own.value));
     info.textContent = m.modes[mo].info; const bad = !(stake >= 0 && stake <= S.limits.maxStake);
     err.hidden = !bad; err.textContent = Number.isNaN(stake) ? 'Bitte einen Betrag wie 2,50 eingeben' : `Höchstens ${euroShort(S.limits.maxStake)}`;
-    openB.disabled = bad; openB.textContent = stake && !bad ? `Tisch um ${euroShort(stake)} aufmachen` : 'Tisch aufmachen';
+    openB.disabled = bad;
   }
   upd(); document.body.append(d); d.showModal();
 }
@@ -272,21 +287,20 @@ function sheet(game) {
 // ---------- Tisch ----------
 function roomView() {
   const r = S.room, m = META[r.game], me = r.seats.find((s) => s.uid === S.me), team = m.modes[r.mode].team, all = r.seats.length >= r.min && r.seats.every((s) => s.ready), host = r.host === S.me;
-  const empty = Math.max(0, r.max - r.seats.length);
+  const empty = Math.max(0, r.max - r.seats.length), frei = Math.max(0, empty - r.inv.length);
   return h('main', { class: 'room', style: `--c:${m.bg};--f:${m.fg}` },
     h('div', { class: 'rhead' }, h('button', { class: 'ghost', onclick: () => send({ t: 'leave' }) }, 'Verlassen'), h('span', { class: 'art', svg: m.art }), h('h1', {}, m.name), h('p', {}, `${m.modes[r.mode].name || m.modes[r.mode].label}. ${m.modes[r.mode].info}`)),
     h('div', { class: 'rbody' },
       r.stake > 0 && h('div', { class: 'pot' }, cap('gelb', euroShort(r.stake * r.seats.length).replace(' ', ''), 96), h('div', {}, h('b', {}, 'Im Pott'), h('small', {}, `Jeder setzt ${euroShort(r.stake)}. ${team ? 'Das Gewinnerteam teilt sich alles.' : 'Wer gewinnt, bekommt alles.'}`))),
       h('ul', { class: 'seats n' + r.max }, r.seats.map((s, i) => h('li', { class: s.ready ? 'ok' : '' }, face(s, 78), h('b', {}, s.name + (s.uid === S.me ? ' (du)' : '')), team && h('small', { class: 'tm' }, `Team ${i % 2 ? 2 : 1}`), h('span', { class: s.ready ? 'yes' : 'mut' }, !s.online ? 'offline' : s.ready ? (r.stake ? 'gesetzt' : 'bereit') : 'überlegt noch'))),
-        Array.from({ length: empty }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
-      empty > 0 && ARTIFACT && h('p', { class: 'mut mid' }, 'Deine Freunde sehen den Tisch auf ihrer Startseite.'),
-      empty > 0 && !ARTIFACT && h('button', { class: 'sec', onclick: () => share(`${location.origin}/#t=${r.id}&c=${encodeURIComponent(S.code)}&f=${S.key}`, `${m.name}${r.stake ? ' um ' + euroShort(r.stake) : ''}? Komm an den Tisch!`) }, 'Link zum Tisch schicken'),
+        r.inv.map((q) => h('li', { class: 'free gast' }, face(q, 78), h('b', {}, q.name), h('span', { class: 'mut' }, q.online ? 'eingeladen' : 'eingeladen, nicht da'), host && h('button', { class: 'link', 'aria-label': `Einladung an ${q.name} zurückziehen`, onclick: () => send({ t: 'uninvite', uid: q.uid }) }, 'Zurückziehen'))),
+        Array.from({ length: frei }, () => h('li', { class: 'free' }, h('span', { class: 'hole' }), h('span', { class: 'mut' }, 'Platz frei')))),
       r.game === 'kicker' && (me?.ready ? h('p', { class: 'mut mid' }, `Deine Aufstellung: Angriff ${ATTACK[form()[0]].label}, Verteidigung ${DEFENSE[form()[1]].label}, Team ${TEAMS[form()[2]]}`) : formCard()),
       h('button', { class: me?.ready ? 'sec' : 'pri', onclick: () => { const lim = +mem.limit || 0, day = user(S.me).today || 0; if (!me?.ready && lim && r.stake && day - r.stake < -lim) { toast(`Dein Limit für heute Abend sind ${euro(lim)}. Im Profil kannst du es ändern.`); return; } fx('tap'); send({ t: 'ready', on: !me?.ready, form: form() }); } }, me?.ready ? 'Doch nicht' : r.stake ? `${euroShort(r.stake)} setzen` : 'Bereit'),
       team && host && !empty && h('button', { class: 'sec', onclick: () => { fx('tap'); send({ t: 'swap' }); } }, 'Teams tauschen'),
       r.min > 2 && empty > 0 && h('p', { class: 'mut mid' }, `Für dieses Spiel braucht ihr ${r.min} Leute.`),
-      r.max > 2 && host && h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, 'Losspielen'),
-      r.max > 2 && !host && all && h('p', { class: 'mut mid' }, `${r.seats[0].name} startet die Runde.`), !ARTIFACT && inviteBox()));
+      host && empty > 0 && r.seats.length >= r.min && [h('button', { class: 'pri', disabled: !all, onclick: () => send({ t: 'start' }) }, `Schon zu ${ZU[r.seats.length]} losspielen`), !all && h('p', { class: 'mut mid' }, 'Geht, sobald alle hier bereit sind.')],
+      h('p', { class: 'mut mid' }, empty > 0 ? 'Los geht es von allein, wenn alle Plätze besetzt und alle bereit sind.' : 'Los geht es von allein, wenn alle bereit sind.'), inviteBox()));
 }
 
 // ---------- Spiel ----------

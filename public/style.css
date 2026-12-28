@@ -196,3 +196,6 @@ nav { padding-top: 5px; } nav button { display: flex; flex-direction: column; al
 .cell.breit .tile .art svg { left: auto; width: 62%; -webkit-mask: linear-gradient(90deg, transparent, #000 34%); mask: linear-gradient(90deg, transparent, #000 34%); } .cell.breit .lab b { font-size: 24px; }
 .kats button { padding: 8px 11px; } @media (max-width: 385px) { .kats button { padding: 8px 9px; font-size: 14.5px; gap: 5px; } }
 .stakes button { min-width: 0; flex: 0 1 64px; } .stakes svg { display: block; width: 100%; height: auto; }
+/* Mitspieler wählen */
+.mitsp { display: grid; gap: 8px; margin: 8px 0; } .mitsp button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: #fff; border: 3px solid transparent; text-align: left; min-height: 64px; } .mitsp small { display: block; color: var(--ink2); font-weight: 500; } .mitsp i { width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid var(--line); display: grid; place-items: center; color: transparent; flex: none; } .mitsp [aria-pressed=true] { border-color: #2f7d1c; } .mitsp [aria-pressed=true] i { background: #2f7d1c; border-color: #2f7d1c; color: #fff; }
+.seg button:disabled { opacity: .35; } .gast .capw { opacity: .55; } .gast .link { padding: 4px 8px; min-height: 36px; margin: 0; }

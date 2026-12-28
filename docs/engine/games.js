@@ -76,7 +76,8 @@ export class Vier {
   stop() { this.over = true; clearTimeout(this.timer); clearTimeout(this.botTimer); }
 }
 
-// Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Wer zuerst einlocht, bekommt den Punkt und das Loch ist vorbei, wie bei Plato. Allein zählen die Schläge.
+// Minigolf: reihum ein Schlag. Fremde Bälle darf man wegschießen. Locht einer ein, dürfen alle, die in dieser Runde noch nicht dran waren, nachziehen; erst dann ist das Loch vorbei.
+// Punkte pro Loch: als Einziger drin 3, sonst der Erste 2 und alle danach 1, wer nicht trifft 0. Allein zählen die Schläge.
 export class Golf {
   static zuletzt = []; static modes = G.GOLF_MODES; static min = 2; static max = 4; static solo = true;
   constructor(o) {
@@ -85,7 +86,7 @@ export class Golf {
     const m = G.GOLF_MODES[this.mode], alt = Golf.zuletzt, all = G.LEVELS.map((_, i) => i).map((i) => [alt.indexOf(i) + Math.random(), i]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
     this.holes = all.slice(0, m.holes); Golf.zuletzt = [...alt.filter((i) => !this.holes.includes(i)), ...this.holes].slice(-10);
     this.scores = Array.from({ length: this.n }, () => []);
-    this.pts = Array(this.n).fill(0); this.quick = Array(this.n).fill(0); // Schläge an gewonnenen Löchern, zählt bei Gleichstand
+    this.pts = Array(this.n).fill(0);
     this.out = Array(this.n).fill(false);
     this.hi = -1;
     this.nextHole(true);
@@ -95,23 +96,28 @@ export class Golf {
     this.hi++; this.adv = null;
     const [x, y] = this.level.tee;
     this.start = Date.now();
-    this.lead = -1;
-    this.balls = this.out.map((out) => ({ x, y, on: false, strokes: 0, done: out, sunk: false }));
+    this.rein = []; this.runde = 1; // wer schon drin ist, der Reihe nach; eine Runde = jeder ein Schlag
+    this.balls = this.out.map((out) => ({ x, y, on: false, strokes: 0, dran: 0, done: out, sunk: false }));
     this.turn = (this.first + this.hi - 1 + this.n * 2) % this.n;
     this.next(1500);
     if (!silent) this.emit({ k: 'hole', s: this.snap() });
   }
   // Nächster in der Reihe; wait = so lange rollt es noch
   next(wait = 0) {
-    if (this.lead < 0) for (let k = 0; k < this.n; k++) { this.turn = (this.turn + 1) % this.n; if (!this.balls[this.turn].done) { this.arm(G.TURN_SECS * 1000, wait); return; } }
+    for (;;) {
+      for (let k = 1; k <= this.n; k++) { const q = (this.turn + k) % this.n, b = this.balls[q]; if (!b.done && b.dran < this.runde) { this.turn = q; this.arm(G.TURN_SECS * 1000, wait); return; } }
+      if (this.rein.length || this.balls.every((b) => b.done)) break; // alle gleich oft dran gewesen
+      this.runde++;
+    }
     this.turn = -1; this.deadline = 0; clearTimeout(this.timer);
     this.balls.forEach((b, i) => this.scores[i].push(this.out[i] ? this.level.max : b.strokes));
-    if (this.lead >= 0) { this.pts[this.lead]++; this.quick[this.lead] += this.balls[this.lead].strokes; }
+    const da = this.rein.filter((i) => !this.out[i]); this.plus = Array(this.n).fill(0);
+    da.forEach((i, k) => { this.plus[i] = da.length === 1 ? 3 : k ? 1 : 2; this.pts[i] += this.plus[i]; });
     this.adv = setTimeout(() => this.card(), wait + 700);
   }
   card() {
-    this.emit({ k: 'card', hi: this.hi, scores: this.scores, pts: this.pts, win: this.lead });
-    this.adv = setTimeout(() => (this.hi + 1 < this.holes.length ? this.nextHole() : this.end()), 3200);
+    this.emit({ k: 'card', hi: this.hi, scores: this.scores, pts: this.pts, plus: this.plus });
+    this.adv = setTimeout(() => (this.hi + 1 < this.holes.length ? this.nextHole() : this.end()), 3800);
   }
   arm(ms, wait = 0) {
     clearTimeout(this.timer);
@@ -121,7 +127,7 @@ export class Golf {
   skip() { // Zeit um: kostet einen Schlag
     if (this.over || this.paused || this.turn < 0) return;
     const p = this.turn, b = this.balls[p];
-    b.strokes++; b.done = b.strokes >= this.level.max;
+    b.strokes++; b.dran++; b.done = b.strokes >= this.level.max;
     this.next();
     this.emit({ k: 'skip', p, ...this.state() });
   }
@@ -134,9 +140,9 @@ export class Golf {
     const from = this.balls.map(({ x, y, on, done }) => ({ x, y, on, done })), r = G.runWorld(this.level, from, p, d.vx, d.vy, tick), me = this.balls[p];
     r.balls.forEach((q, i) => { if (!q) return; const b = this.balls[i]; b.x = q.x; b.y = q.y; b.on = q.on; if (q.sunk) b.sunk = b.done = true; });
     me.strokes = Math.min(this.level.max, me.strokes + (r.balls[p].water ? 2 : 1));
-    if (me.strokes >= this.level.max) me.done = true;
+    me.dran++; if (me.strokes >= this.level.max) me.done = true;
     const sunk = r.balls.map((q, i) => (q?.sunk ? i : -1)).filter((i) => i >= 0);
-    if (this.n > 1 && sunk.length) this.lead = sunk.includes(p) ? p : sunk[0]; // auch wer hineingeschossen wird, hat eingelocht
+    this.rein.push(...sunk.sort((a, b) => (b === p) - (a === p))); // auch wer hineingeschossen wird, hat eingelocht
     const ids = (k) => r.balls.map((q, i) => (q?.[k] ? i : -1)).filter((i) => i >= 0);
     this.next(r.n / G.TICKS_PER_MS + 150);
     this.emit({ k: 'shot', p, vx: d.vx, vy: d.vy, tick, from, n: r.n, water: ids('water'), home: ids('home'), ...this.state() });
@@ -144,9 +150,9 @@ export class Golf {
   end() {
     if (this.over) return;
     const t = this.scores.map((s) => s.reduce((a, b) => a + b, 0)), live = this.out.map((o, i) => (o ? -1 : i)).filter((i) => i >= 0);
-    const top = Math.max(...live.map((i) => this.pts[i])), a = live.filter((i) => this.pts[i] === top), min = Math.min(...a.map((i) => this.quick[i])), w = a.filter((i) => this.quick[i] === min);
+    const top = Math.max(...live.map((i) => this.pts[i])), w = live.filter((i) => this.pts[i] === top);
     this.stop();
-    this.finish({ winners: w, scores: this.n > 1 ? this.pts : t, reason: a.length > w.length ? 'gleich viele Punkte, aber schneller eingelocht' : 'meiste Punkte' });
+    this.finish({ winners: w, scores: this.n > 1 ? this.pts : t, reason: w.length > 1 ? 'gleich viele Punkte' : 'meiste Punkte' });
   }
   forfeit(p) {
     this.out[p] = true;
@@ -156,7 +162,7 @@ export class Golf {
     if (this.turn === p) this.next();
     this.emit({ k: 'out', p, ...this.state() });
   }
-  state() { return { balls: this.balls.map((b) => ({ ...b })), turn: this.turn, deadline: this.deadline }; }
+  state() { return { balls: this.balls.map((b) => ({ ...b })), rein: [...this.rein], turn: this.turn, deadline: this.deadline }; }
   snap() { return { holes: this.holes, hi: this.hi, start: this.start, scores: this.scores, pts: this.pts, out: this.out, ...this.state() }; }
   pause() { if (this.over || this.adv) return; this.left = Math.max(4000, this.deadline - Date.now()); clearTimeout(this.timer); this.deadline = 0; this.paused = true; }
   resume() { if (this.over || !this.paused) return; this.paused = false; if (this.turn >= 0 && !this.adv) this.arm(this.left); }

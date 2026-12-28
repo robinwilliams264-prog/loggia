@@ -49,7 +49,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
   const roomOf = (uid) => [...rooms.values()].find((r) => r.seats.some((s) => s.uid === uid));
   const minOf = (r) => Math.max(GAMES[r.game].min, GAMES[r.game].modes[r.mode].min || 0);
   const pub = (r) => ({
-    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, inv: [...r.inv.keys()], max: r.solo ? 1 : GAMES[r.game].max, min: minOf(r),
+    id: r.id, game: r.game, mode: r.mode, stake: r.stake, solo: r.solo, state: r.state, host: r.seats[0]?.uid, inv: [...r.inv.keys()].map((u) => ({ uid: u, name: users[u].name, color: users[u].color, fig: users[u].fig || '', online: online.has(u) })), max: r.solo ? 1 : r.size, min: minOf(r),
     seats: r.seats.map((s) => ({ uid: s.uid, name: s.bot ? s.name || 'Übungsgegner' : users[s.uid].name, color: s.bot ? 'braun' : users[s.uid].color, fig: s.bot ? '' : users[s.uid].fig || '', ready: s.ready, bot: !!s.bot, online: !!s.bot || online.has(s.uid) })),
   });
   // Jeder sieht nur sich, seine Freunde und Leute, mit denen er am Tisch sitzt oder noch Geld offen hat.
@@ -57,7 +57,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
   const shared = () => ({ day: tonight(db.d.ledger.slice(-400)), plan: db.plan(), rooms: [...rooms.values()].filter((r) => !r.solo) });
   function lobby(me, { day, plan, rooms: all } = shared()) {
     const see = sees(me), friends = new Set(users[me].friends), known = new Set([me, ...friends]);
-    const mine = all.filter((r) => r.inv.has(me) || r.seats.some((s) => s.uid === me || friends.has(s.uid)));
+    const mine = all.filter((r) => r.inv.has(me) || r.seats.some((s) => s.uid === me)); // Tische sieht nur, wer eingeladen ist oder dran sitzt
     const pl = plan.filter((p) => see(p.from, p.to)), pend = db.d.pending.filter((p) => p.from === me || p.to === me);
     const led = db.d.ledger.filter((e) => see(...Object.keys(e.deltas))).slice(-40).reverse(), wants = db.d.wants.filter((w) => w.from === me || w.to === me);
     for (const r of mine) for (const s of r.seats) known.add(s.uid);
@@ -65,7 +65,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     for (const e of led) for (const u of Object.keys(e.deltas)) known.add(u);
     const r0 = roomOf(me); if (r0?.uids) for (const u of r0.uids) if (users[u]) known.add(u);
     return {
-      t: 'lobby', friends: [...friends], wants, invites: mine.filter((r) => r.state === 'wait' && r.inv.has(me) && r.seats.length < GAMES[r.game].max).map((r) => ({ id: r.id, from: r.inv.get(me) })),
+      t: 'lobby', friends: [...friends], wants, invites: mine.filter((r) => r.state === 'wait' && r.inv.has(me)).map((r) => ({ id: r.id, from: r.inv.get(me) })),
       users: [...known].map((k) => users[k]).filter(Boolean).map((u) => { const f = u.id === me || friends.has(u.id); return { id: u.id, name: u.name, color: u.color, fig: u.fig || '', played: u.played, won: u.won, g: u.g || {}, p: u.p || {}, friend: friends.has(u.id), online: f && online.has(u.id), balance: f ? db.balance(u.id) : 0, today: f ? day[u.id] || 0 : 0 }; }),
       rooms: mine.map(pub), plan: pl, pending: pend, asks: Object.keys(db.d.asks).filter((u) => known.has(u)), ledger: led,
     };
@@ -75,15 +75,19 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
   const pushRoom = (r) => { toRoom(r, { t: 'room', room: pub(r) }); pushLobby(); };
 
   // ---------- Tische ----------
-  function openRoom(uid, { game, mode, stake = 0, solo = false, form }) {
+  function openRoom(uid, { game, mode, stake = 0, solo = false, form, size, to = [] }) {
     if (!Object.hasOwn(GAMES, game) || !Object.hasOwn(GAMES[game].modes, mode)) throw 'Unbekanntes Spiel';
     if (roomOf(uid)) throw 'Du sitzt schon an einem Tisch';
     solo = !!solo;
     if (solo) stake = 0;
     if (!Number.isInteger(stake) || stake < 0 || stake > maxStake) throw `Einsatz geht von 0 bis ${euro(maxStake)}`;
-    const r = { id: id(4), game, mode, stake, solo, state: 'wait', round: 0, seats: [{ uid, ready: false, form: GAMES[game].clean?.(form) }], g: null, inv: new Map() };
+    const G = GAMES[game]; size ??= G.max; to = Array.isArray(to) ? [...new Set(to)] : [];
+    if (!solo && (!Number.isInteger(size) || size > G.max || size < Math.max(G.min, G.modes[mode].min || 0))) throw 'So viele können hier nicht mitspielen';
+    if (to.length > size - 1) throw `Es gibt nur ${size - 1} ${size === 2 ? 'freien Platz' : 'freie Plätze'}`;
+    if (to.some((u) => !db.isFriend(uid, u))) throw 'Ihr seid noch nicht befreundet';
+    const r = { id: id(4), size, game, mode, stake, solo, state: 'wait', round: 0, seats: [{ uid, ready: false, form: GAMES[game].clean?.(form) }], g: null, inv: new Map() };
     rooms.set(r.id, r);
-    if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) r.seats.push({ uid: 'bot', bot: true, ready: true, name: c > 1 && `Computer ${i}` }); start(r); } else pushRoom(r);
+    if (solo) { const c = GAMES[game].bots || 1; if (!GAMES[game].solo) for (let i = 1; i <= c; i++) r.seats.push({ uid: 'bot', bot: true, ready: true, name: c > 1 && `Computer ${i}` }); start(r); } else { pushRoom(r); for (const u of to) invite(uid, u); }
   }
   function joinRoom(uid, rid) {
     const r = rooms.get(rid), cur = roomOf(uid);
@@ -91,7 +95,8 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     if (cur) throw 'Du sitzt schon an einem Tisch';
     if (!r || r.solo) throw 'Diesen Tisch gibt es nicht mehr';
     if (r.state !== 'wait') throw 'Da läuft gerade ein Spiel';
-    if (r.seats.length >= GAMES[r.game].max) throw 'Der Tisch ist voll';
+    if (r.seats.length >= r.size) throw 'Der Tisch ist voll';
+    if (!r.inv.has(uid) && r.seats.length + r.inv.size >= r.size) throw 'Die freien Plätze sind schon für andere reserviert';
     r.seats.push({ uid, ready: false }); r.inv.delete(uid);
     pushRoom(r);
   }
@@ -99,9 +104,13 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     const r = roomOf(uid);
     if (!r || r.solo || r.state !== 'wait') throw 'Mach erst einen Tisch auf';
     if (!db.isFriend(uid, to)) throw 'Ihr seid noch nicht befreundet';
-    if (r.seats.length >= GAMES[r.game].max) throw 'Der Tisch ist voll';
     if (r.seats.some((s) => s.uid === to) || r.inv.has(to)) return;
+    if (r.seats.length + r.inv.size >= r.size) throw 'Alle Plätze sind schon vergeben';
     r.inv.set(to, uid); toUser(to, { t: 'invite', from: uid, room: pub(r) }); pushRoom(r);
+  }
+  function uninvite(uid, to) { // Platz wieder frei machen
+    const r = roomOf(uid);
+    if (r && r.state === 'wait' && (r.seats[0].uid === uid || r.inv.get(to) === uid) && r.inv.delete(to)) pushRoom(r);
   }
   function leaveRoom(uid) {
     const r = roomOf(uid);
@@ -125,7 +134,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     if (on && r.stake && db.balance(uid) - r.stake < -maxDebt) throw `Du bist schon mit ${euro(-db.balance(uid))} im Minus. Erst abrechnen, dann weiterspielen.`;
     const G = GAMES[r.game], me = r.seats.find((s) => s.uid === uid);
     me.ready = !!on; if (on) me.form = G.clean?.(form) || me.form;
-    if (r.seats.length === G.max && r.seats.every((s) => s.ready)) start(r); else pushRoom(r);
+    if (r.seats.length === r.size && r.seats.every((s) => s.ready)) start(r); else pushRoom(r);
   }
   function hostStart(uid) {
     const r = roomOf(uid);
@@ -141,7 +150,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     pushRoom(r);
   }
   function start(r) {
-    r.state = 'play';
+    r.state = 'play'; r.inv.clear();
     r.uids = r.seats.map((s) => s.uid);
     r.seats.forEach((s) => { s.grace = graceMs; s.ready = false; s.gone = false; });
     const bot = r.seats.findIndex((s) => s.bot);
@@ -296,6 +305,7 @@ export function createApp({ file, cloud = null, temp = false, code, maxStake = 2
     },
     fdel(ws, m) { if (typeof m.uid === 'string') { db.unfriend(ws.uid, m.uid); pushLobby(); } },
     invite(ws, m) { invite(ws.uid, m.uid); },
+    uninvite(ws, m) { uninvite(ws.uid, m.uid); },
     decline(ws, m) { const r = rooms.get(m.id), from = r?.inv.get(ws.uid); if (!from) return; r.inv.delete(ws.uid); toUser(from, { t: 'ok', msg: `${users[ws.uid].name} kann gerade nicht` }); pushRoom(r); },
     open(ws, m) { openRoom(ws.uid, m); },
     join(ws, m) { joinRoom(ws.uid, m.id); },
